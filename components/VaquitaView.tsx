@@ -1,0 +1,215 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { browserDb } from '@/lib/supabase-browser';
+import { adminKey, meKey, post, store } from '@/lib/client';
+import { formatCents } from '@/lib/money';
+import { splitBill } from '@/lib/split';
+import type { Claim, Item, Participant, Vaquita } from '@/lib/types';
+import ProgressCard from './ProgressCard';
+import ItemPicker from './ItemPicker';
+import PayPanel from './PayPanel';
+import ShareCard from './ShareCard';
+import BankAccountPanel from './BankAccountPanel';
+
+interface Data { vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[] }
+
+export default function VaquitaView({ id }: { id: string }) {
+  const [data, setData] = useState<Data | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [me, setMe] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const sb = browserDb();
+    const [v, i, p, c] = await Promise.all([
+      sb.from('vaquitas').select('*').eq('id', id).maybeSingle(),
+      sb.from('items').select('*').eq('vaquita_id', id).order('position'),
+      sb.from('participants').select('*').eq('vaquita_id', id).order('created_at'),
+      sb.from('claims').select('*').eq('vaquita_id', id),
+    ]);
+    if (!v.data) { setNotFound(true); return; }
+    setData({
+      vaquita: v.data as Vaquita,
+      items: (i.data ?? []) as Item[],
+      participants: (p.data ?? []) as Participant[],
+      claims: (c.data ?? []) as Claim[],
+    });
+  }, [id]);
+
+  useEffect(() => {
+    setMe(store.get(meKey(id)));
+    setAdmin(store.get(adminKey(id)));
+    load();
+
+    // Tiempo real: cualquier cambio (alguien se une, marca un platillo o paga) recarga la vaquita.
+    const sb = browserDb();
+    const channel = sb.channel(`vaquita-${id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'participants', filter: `vaquita_id=eq.${id}` }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'claims', filter: `vaquita_id=eq.${id}` }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vaquitas', filter: `id=eq.${id}` }, load)
+      .subscribe();
+    // Respaldo por si el websocket se cae (redes de restaurante…)
+    const timer = setInterval(load, 15_000);
+    return () => { clearInterval(timer); sb.removeChannel(channel); };
+  }, [id, load]);
+
+  const chooseMe = (participantId: string) => { store.set(meKey(id), participantId); setMe(participantId); };
+
+  if (notFound) {
+    return <main className="center"><h1>No encontramos esta vaquita</h1><Link href="/" className="btn">Ir al inicio</Link></main>;
+  }
+  if (!data) return <main className="center muted" style={{ paddingTop: 80 }}>Cargando…</main>;
+
+  const { vaquita, items, participants, claims } = data;
+  const mine = participants.find((p) => p.id === me) ?? null;
+  const isAdmin = Boolean(admin);
+
+  return (
+    <main>
+      <p className="small muted" style={{ margin: 0 }}>{vaquita.kind === 'renta' ? '🏠 Renta' : '🧾 Cuenta'} · organiza {vaquita.organizer_name}</p>
+      <h1>{vaquita.title}</h1>
+
+      <ProgressCard vaquita={vaquita} items={items} participants={participants} />
+
+      {vaquita.status === 'complete' && (
+        <div className="card center">
+          <div className="confetti" aria-hidden>🎉</div>
+          <h2>¡Vaquita completa!</h2>
+          <p className="muted">Todos pagaron su parte. {isAdmin ? 'El dinero ya está en tu cuenta.' : 'Gracias por pagar a tiempo.'}</p>
+        </div>
+      )}
+
+      {vaquita.status === 'selecting' && (
+        <Selecting
+          vaquita={vaquita} items={items} participants={participants} claims={claims}
+          mine={mine} adminToken={admin} onJoined={chooseMe} reload={load}
+        />
+      )}
+
+      {vaquita.status === 'collecting' && (
+        <>
+          {!mine && !isAdmin && <WhoAreYou participants={participants} onChoose={chooseMe} />}
+          {mine && !mine.is_organizer && mine.status !== 'paid' && <PayPanel vaquitaId={id} participant={mine} />}
+          {mine && !mine.is_organizer && mine.status === 'paid' && (
+            <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+          )}
+        </>
+      )}
+
+      {isAdmin && vaquita.status !== 'complete' && (
+        <>
+          <ShareCard vaquita={vaquita} />
+          <BankAccountPanel vaquitaId={id} adminToken={admin!} />
+        </>
+      )}
+
+      <div className="card">
+        <h2>Quiénes</h2>
+        <ul className="people">
+          {participants.map((p) => (
+            <li key={p.id}>
+              <span>{p.name}{p.id === me ? ' (tú)' : ''}{p.is_organizer ? ' · organiza' : ''}</span>
+              <span className="row">
+                {p.amount_cents !== null && <span className="small">{formatCents(p.amount_cents)}</span>}
+                {vaquita.status !== 'selecting' && (
+                  <span className={`badge ${p.status}`}>{p.status === 'paid' ? '✓ pagó' : p.status === 'charging' ? 'pagando…' : 'pendiente'}</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </main>
+  );
+}
+
+function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJoined, reload }: {
+  vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[];
+  mine: Participant | null; adminToken: string | null; onJoined: (id: string) => void; reload: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const estimate = useMemo(() => splitBill({
+    items: items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })),
+    claims: claims.map((c) => ({ participantId: c.participant_id, itemId: c.item_id, weight: Number(c.weight) })),
+    participantIds: participants.map((p) => p.id),
+    tipPercent: Number(vaquita.tip_percent),
+  }), [items, claims, participants, vaquita.tip_percent]);
+
+  async function join() {
+    setBusy(true); setError(null);
+    try {
+      const r = await post<{ participantId: string }>(`/api/vaquitas/${vaquita.id}/participants`, { name });
+      onJoined(r.participantId);
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function close(mode: 'items' | 'equal', unclaimedPolicy: 'split_equally' | 'organizer') {
+    const msg = mode === 'equal' ? '¿Dividir parejo entre todos y empezar a cobrar?' : '¿Cerrar la cuenta y empezar a cobrar?';
+    if (!window.confirm(msg)) return;
+    setBusy(true); setError(null);
+    try {
+      await post(`/api/vaquitas/${vaquita.id}/close`, { adminToken, mode, unclaimedPolicy });
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  if (!mine) {
+    return (
+      <div className="card stack">
+        <h2>Únete para marcar lo que pediste</h2>
+        <input placeholder="Tu nombre" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && join()} />
+        <button className="btn" disabled={busy || !name.trim()} onClick={join}>Entrar</button>
+        {error && <p className="error">{error}</p>}
+      </div>
+    );
+  }
+
+  const myShare = estimate.shares.find((s) => s.participantId === mine.id);
+  return (
+    <>
+      <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} />
+
+      {estimate.unclaimedCents > 0 && (
+        <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}. Si nadie los marca, se reparten parejo.</p>
+      )}
+
+      {adminToken && (
+        <div className="card stack">
+          <h2>¿Ya marcaron todos?</h2>
+          <button className="btn" disabled={busy || participants.length < 2} onClick={() => close('items', 'split_equally')}>Cerrar y cobrar a cada quien lo suyo</button>
+          <button className="btn secondary" disabled={busy || participants.length < 2} onClick={() => close('equal', 'split_equally')}>Mejor dividir parejo</button>
+          {participants.length < 2 && <p className="small muted center">Comparte el QR para que se unan tus amigos.</p>}
+          {error && <p className="error">{error}</p>}
+        </div>
+      )}
+
+      <div className="sticky-bottom">
+        <div className="card row between" style={{ margin: 0 }}>
+          <span className="muted">Tu parte estimada</span>
+          <strong style={{ fontSize: '1.4rem' }}>{formatCents(myShare?.totalCents ?? 0)}</strong>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function WhoAreYou({ participants, onChoose }: { participants: Participant[]; onChoose: (id: string) => void }) {
+  const pending = participants.filter((p) => !p.is_organizer && p.status !== 'paid');
+  if (pending.length === 0) return null;
+  return (
+    <div className="card stack">
+      <h2>¿Quién eres?</h2>
+      {pending.map((p) => (
+        <button key={p.id} className="btn secondary" onClick={() => onChoose(p.id)}>
+          {p.name} · {formatCents(p.amount_cents ?? 0)}
+        </button>
+      ))}
+    </div>
+  );
+}

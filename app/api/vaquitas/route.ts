@@ -1,0 +1,84 @@
+import { db } from '@/lib/supabase-server';
+import { handle, HttpError, json, readJson } from '@/lib/http';
+import { adminToken, shortId } from '@/lib/ids';
+import { splitEqually } from '@/lib/split';
+import type { ReceiptItem } from '@/lib/types';
+
+export const runtime = 'nodejs';
+
+interface CreateBody {
+  kind: 'cuenta' | 'renta';
+  title?: string;
+  organizerName: string;
+  tipPercent?: number;
+  items?: ReceiptItem[];                        // cuenta
+  rent?: {                                      // renta
+    totalCents: number;
+    roommates: Array<{ name: string; amountCents?: number }>; // sin amountCents = parejo
+  };
+}
+
+const clean = (s: unknown, max = 60) => (typeof s === 'string' ? s.trim().slice(0, max) : '');
+
+export const POST = handle(async (req: Request) => {
+  const body = await readJson<CreateBody>(req);
+  const organizerName = clean(body.organizerName, 40);
+  if (!organizerName) throw new HttpError(400, 'Escribe tu nombre.');
+  if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
+
+  const id = shortId();
+  const token = adminToken();
+
+  if (body.kind === 'cuenta') {
+    const items = (body.items ?? []).filter((i) => clean(i.name) && Number.isInteger(i.lineTotalCents) && i.lineTotalCents > 0);
+    if (items.length === 0) throw new HttpError(400, 'Agrega al menos un platillo.');
+    const tip = Math.min(100, Math.max(0, Number(body.tipPercent ?? 10)));
+
+    await insert('vaquitas', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip });
+    await insert('vaquita_secrets', { vaquita_id: id, admin_token: token });
+    await insert('items', items.map((i, position) => ({
+      vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
+      line_total_cents: i.lineTotalCents, position,
+    })));
+    const organizer = await insert('participants', { vaquita_id: id, name: organizerName, is_organizer: true });
+    return json({ id, adminToken: token, participantId: organizer[0].id });
+  }
+
+  // Renta: los montos se fijan desde el inicio y se empieza a cobrar de inmediato.
+  const rent = body.rent;
+  const roommates = (rent?.roommates ?? []).map((r) => ({ ...r, name: clean(r.name, 40) })).filter((r) => r.name);
+  if (!rent || !Number.isInteger(rent.totalCents) || rent.totalCents <= 0) throw new HttpError(400, 'Escribe el monto de la renta.');
+  if (roommates.length === 0) throw new HttpError(400, 'Agrega al menos a un roomie.');
+
+  const people = [{ name: organizerName, is_organizer: true, amountCents: undefined as number | undefined }, ...roommates.map((r) => ({ name: r.name, is_organizer: false, amountCents: r.amountCents }))];
+  let amounts: number[];
+  if (people.every((p) => p.amountCents === undefined)) {
+    amounts = splitEqually(rent.totalCents, people.map((_, i) => String(i))).map((s) => s.totalCents);
+  } else {
+    // Montos personalizados: al organizador le queda lo que falta para completar la renta.
+    const others = people.slice(1).map((p) => p.amountCents ?? 0);
+    const rest = rent.totalCents - others.reduce((a, b) => a + b, 0);
+    if (rest < 0) throw new HttpError(400, 'La suma de los roomies supera el total de la renta.');
+    amounts = [rest, ...others];
+  }
+
+  const now = new Date().toISOString();
+  await insert('vaquitas', {
+    id, kind: 'renta', title: clean(body.title) || 'Renta del mes', organizer_name: organizerName,
+    status: 'collecting', total_cents: rent.totalCents, closed_at: now,
+  });
+  await insert('vaquita_secrets', { vaquita_id: id, admin_token: token });
+  const inserted = await insert('participants', people.map((p, i) => ({
+    vaquita_id: id, name: p.name, is_organizer: p.is_organizer, amount_cents: amounts[i],
+    status: p.is_organizer || amounts[i] === 0 ? 'paid' : 'pending',
+    paid_at: p.is_organizer || amounts[i] === 0 ? now : null,
+  })));
+  const organizer = inserted.find((p) => p.is_organizer)!;
+  return json({ id, adminToken: token, participantId: organizer.id });
+});
+
+async function insert(table: string, rows: object | object[]) {
+  const { data, error } = await db().from(table).insert(rows).select();
+  if (error) throw error;
+  return data as Array<{ id: string; is_organizer?: boolean }>;
+}

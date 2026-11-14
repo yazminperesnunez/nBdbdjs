@@ -1,0 +1,93 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { adminKey, meKey, post, store } from '@/lib/client';
+import { formatCents, parsePesosToCents } from '@/lib/money';
+import { splitEqually } from '@/lib/split';
+
+export default function Renta() {
+  const router = useRouter();
+  const [name, setName] = useState('');
+  const [title, setTitle] = useState('Renta de ' + new Date().toLocaleDateString('es-MX', { month: 'long' }));
+  const [total, setTotal] = useState('');
+  const [roomies, setRoomies] = useState<string[]>(['']);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const totalCents = parsePesosToCents(total) ?? 0;
+  const names = roomies.map((r) => r.trim()).filter(Boolean);
+  const shares = totalCents > 0 && names.length > 0 ? splitEqually(totalCents, ['yo', ...names]) : [];
+
+  async function create() {
+    setError(null);
+    setSaving(true);
+    try {
+      const r = await post<{ id: string; adminToken: string; participantId: string }>('/api/vaquitas', {
+        kind: 'renta', title, organizerName: name,
+        rent: { totalCents, roommates: names.map((n) => ({ name: n })) },
+      });
+      store.set(adminKey(r.id), r.adminToken);
+      store.set(meKey(r.id), r.participantId);
+      router.push(`/v/${r.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main>
+      <h1>Cobrar la renta</h1>
+      <p className="muted">Cada roomie paga su parte con CoDi y te llega directo a tu cuenta.</p>
+
+      <div className="card stack">
+        <div>
+          <label htmlFor="total">Renta total</label>
+          <input id="total" inputMode="decimal" placeholder="$12,000" value={total} onChange={(e) => setTotal(e.target.value.replace(/,/g, ''))} />
+        </div>
+        <div>
+          <label htmlFor="title">Concepto</label>
+          <input id="title" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="name">Tu nombre</label>
+          <input id="name" placeholder="Yazmin" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Roomies</h2>
+        {roomies.map((r, i) => (
+          <div className="row" key={i} style={{ margin: '8px 0' }}>
+            <input aria-label={`Roomie ${i + 1}`} placeholder={`Roomie ${i + 1}`} value={r}
+              onChange={(e) => setRoomies((rs) => rs.map((x, k) => (k === i ? e.target.value : x)))} />
+            {roomies.length > 1 && (
+              <button className="icon-btn" aria-label="Quitar" onClick={() => setRoomies((rs) => rs.filter((_, k) => k !== i))}>×</button>
+            )}
+          </div>
+        ))}
+        <button className="btn ghost" onClick={() => setRoomies((rs) => [...rs, ''])}>+ Agregar roomie</button>
+      </div>
+
+      {shares.length > 0 && (
+        <div className="card">
+          <h2>Parejo entre {shares.length}</h2>
+          <ul className="people">
+            {shares.map((s, i) => (
+              <li key={s.participantId}><span>{i === 0 ? `${name || 'Tú'} (tú)` : names[i - 1]}</span><strong>{formatCents(s.totalCents)}</strong></li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {error && <p className="error">{error}</p>}
+
+      <div className="sticky-bottom">
+        <button className="btn" disabled={saving || totalCents <= 0 || names.length === 0 || !name.trim()} onClick={create}>
+          {saving ? 'Creando…' : 'Crear cobro y compartir'}
+        </button>
+      </div>
+    </main>
+  );
+}

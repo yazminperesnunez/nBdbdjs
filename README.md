@@ -1,0 +1,102 @@
+# 🐮 Vaquita: divide y cobra con CoDi
+
+**Nunca más le cobres a tus amigos.** Le tomas foto al ticket, cada quien toca lo que pidió y paga su parte con CoDi desde su celular. El dinero llega directo a la cuenta de quien pagó. El restaurante no cambia nada y los amigos no instalan nada.
+
+También sirve para **cobrar la renta a los roomies**: cada quien paga su parte con CoDi y tú ves la barra llenarse.
+
+> Proyecto de hackatón. Web app (PWA) en Next.js + Supabase + [pey](https://pey.mx/api-codi) (API de CoDi®).
+
+---
+
+## Cómo funciona
+
+```
+Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
+        → comparte QR / WhatsApp → cada amigo marca lo suyo (en vivo)
+        → organizador cierra la cuenta → cada amigo paga con CoDi (push a su app del banco)
+        → webhook de pey → barra de progreso se llena sola → 🎉
+```
+
+| Pieza | Qué hace |
+|---|---|
+| `lib/split.ts` | División por platillo, compartidos con pesos ("2 de 3 tacos"), propina proporcional y parejo. En centavos, sin perder ni uno al redondear. |
+| `lib/receipt.ts` | Lee el ticket con IA de visión (Claude). Sin API key carga un ticket de ejemplo. |
+| `lib/pey/` | Cliente de pey, tipos y verificador de webhooks (adaptado de [pey-skill-codi](https://github.com/danterobles/pey-skill-codi), MIT). |
+| `app/api/vaquitas/[id]/pay` | Crea el cobro CoDi por **push** (al celular) o **QR**, con `bankAccountId` del organizador. |
+| `app/api/webhooks/pey` | Verifica firma (Standard Webhooks), deduplica, confirma contra la API y registra el pago. |
+| `supabase/schema.sql` | Tablas, seguridad (RLS), función atómica `record_payment` y tiempo real. |
+
+**Decisión clave:** la app **no custodia dinero**. Cada cobro CoDi se crea con la cuenta CLABE del organizador (modelo A de pey), así el dinero va de la cuenta del amigo a la del organizador. No usamos links de pago porque esos liquidan a la cuenta de la plataforma.
+
+---
+
+## Ponerlo a correr (15 minutos)
+
+### 1. Requisitos
+- Node.js 22.6 o superior
+- Cuenta gratis en [Supabase](https://supabase.com)
+- Para cobros reales: cuenta en [pey](https://portal.mipey.mx) (si no, usa el modo demo)
+
+### 2. Instalar
+```bash
+npm install
+cp .env.example .env.local
+```
+
+### 3. Supabase
+1. Crea un proyecto nuevo.
+2. Ve a **SQL Editor**, pega todo `supabase/schema.sql` y dale **Run**.
+3. En **Project Settings → API** copia la URL, la `anon key` y la `service_role key` a `.env.local`.
+
+### 4. Modo demo (sin pey)
+Deja `DEMO_MODE=true` y corre:
+```bash
+npm run dev
+```
+Abre http://localhost:3000. Al pagar aparece el botón **"Simular que el banco aprobó"**. Para probar desde tu celular en la misma red, usa la IP de tu compu (`http://192.168.x.x:3000`) o despliega en Vercel.
+
+### 5. Cobros CoDi reales con pey
+1. En [portal.mipey.mx/developers](https://portal.mipey.mx/developers) crea una **API key** ligada a una cuenta de pago `codi`.
+2. Usa la **cuenta CLABE de prueba** de pey (se activa al instante; guía "Crear una API key" en docs.pey.mx) y pon su ID en `PEY_DEFAULT_BANK_ACCOUNT_ID`. Una CLABE real tarda hasta 5 días hábiles con Banxico.
+3. En el engrane de la key → **Crear Webhook** con la URL `https://TU-DOMINIO/api/webhooks/pey` y copia el secreto a `PEY_WEBHOOK_SECRET`. En local usa un túnel (`ngrok http 3000`).
+4. Pon `DEMO_MODE=false`.
+5. Prueba con montos de **$0.01** (pey no tiene sandbox: todo es producción).
+
+Si el webhook no llega, el botón **"Ya lo aprobé"** consulta a pey directamente (`/api/vaquitas/[id]/check`).
+
+### 6. Desplegar en Vercel
+```bash
+npx vercel
+```
+Agrega las mismas variables de entorno en el dashboard de Vercel y actualiza `NEXT_PUBLIC_APP_URL` y la URL del webhook en pey.
+
+### 7. Pruebas
+```bash
+npm test         # división, CLABE, montos, lectura de ticket y firma de webhooks
+npm run typecheck
+```
+
+---
+
+## Guion del demo (2 minutos)
+
+1. **El problema (20 s):** "¿Quién ha pagado la cuenta y luego tuvo que andar cobrando por WhatsApp? Casi la mitad de los millennials prefiere pagar todo antes que cobrar."
+2. **Foto (20 s):** pagas, le tomas foto al ticket y los platillos aparecen solos.
+3. **La mesa (30 s):** dos compañeros escanean el QR desde su celular y tocan lo que pidieron. Todos ven en vivo quién marcó qué.
+4. **Cobro (30 s):** cierras la cuenta. Un compañero pone su celular, le llega el cobro CoDi a su app del banco, lo aprueba (**$0.01 real**) y la barra se llena sola.
+5. **Cierre (20 s):** "CoDi tiene millones de usuarios pero casi nadie lo usa: le faltaba un momento cotidiano. Nosotros se lo damos. Y el mismo motor sirve para renta, tandas y préstamos entre familia."
+
+**Tip:** ten una vaquita ya creada en otra pestaña por si el internet del lugar falla.
+
+---
+
+## Siguientes pasos (fuera del MVP)
+- Token por participante, para que nadie pague o marque "a nombre de otro".
+- Cola para webhooks (BullMQ, Inngest o QStash) y conciliación programada (`reconcile` del skill de pey).
+- Recordatorios automáticos y renta recurrente cada mes.
+- Tanda digital (revisar antes el tema legal y fiscal).
+- Login del organizador para guardar su CLABE una sola vez.
+
+## Créditos
+- Integración con pey basada en [pey-skill-codi](https://github.com/danterobles/pey-skill-codi) de Dante Robles (MIT).
+- CoDi® es una marca de Banco de México.

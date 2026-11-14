@@ -1,0 +1,49 @@
+// Tipos compartidos entre cliente y servidor (filas de Supabase).
+
+export type VaquitaKind = 'cuenta' | 'renta';
+export type VaquitaStatus = 'selecting' | 'collecting' | 'complete';
+
+export interface Vaquita {
+  id: string;
+  kind: VaquitaKind;
+  title: string;
+  organizer_name: string;
+  status: VaquitaStatus;
+  tip_percent: number;
+  total_cents: number;
+  created_at: string;
+  closed_at: string | null;
+}
+
+export interface Item {
+  id: string;
+  vaquita_id: string;
+  name: string;
+  quantity: number;
+  line_total_cents: number;
+  position: number;
+}
+
+export interface Participant {
+  id: string;
+  vaquita_id: string;
+  name: string;
+  is_organizer: boolean;
+  amount_cents: number | null;
+  status: 'pending' | 'charging' | 'paid';
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface Claim {
+  participant_id: string;
+  item_id: string;
+  vaquita_id: string;
+  weight: number;
+}
+
+export interface ReceiptItem {
+  name: string;
+  quantity: number;
+  lineTotalCents: number;
+}
