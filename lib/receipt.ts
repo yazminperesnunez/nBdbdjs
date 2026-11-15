@@ -10,19 +10,14 @@ Responde SOLO con JSON, sin texto extra, con esta forma:
 {"items":[{"name":"string","quantity":1,"line_total":123.45}],"total":123.45}
 "line_total" es el importe total de esa línea en pesos (cantidad x precio). "total" es el total impreso del ticket o null.`;
 
-// Ticket de ejemplo para practicar el demo sin API key.
-const DEMO_ITEMS: ReceiptItem[] = [
-  { name: 'Orden tacos al pastor', quantity: 2, lineTotalCents: 19000 },
-  { name: 'Gringa de arrachera', quantity: 1, lineTotalCents: 14500 },
-  { name: 'Papas a la francesa (para la mesa)', quantity: 1, lineTotalCents: 8900 },
-  { name: 'Agua de horchata', quantity: 2, lineTotalCents: 9000 },
-  { name: 'Refresco', quantity: 1, lineTotalCents: 4200 },
-];
+export const aiReceiptEnabled = () => Boolean(env.anthropicKey);
 
+/**
+ * Lectura con IA (opcional, de respaldo). La lectura principal es el OCR propio en el celular (lib/ocr.ts).
+ * Solo se usa si configuras ANTHROPIC_API_KEY y el usuario toca "Leer con IA".
+ */
 export async function readReceipt(imageBase64: string, mediaType: string): Promise<{ items: ReceiptItem[]; totalCents: number | null; demo: boolean }> {
-  if (!env.anthropicKey) {
-    return { items: DEMO_ITEMS, totalCents: DEMO_ITEMS.reduce((a, i) => a + i.lineTotalCents, 0), demo: true };
-  }
+  if (!env.anthropicKey) throw new Error('AI_DISABLED');
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',

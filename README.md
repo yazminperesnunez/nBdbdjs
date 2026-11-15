@@ -20,7 +20,8 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 | Pieza | Qué hace |
 |---|---|
 | `lib/split.ts` | División por platillo, compartidos con pesos ("2 de 3 tacos"), propina proporcional y parejo. En centavos, sin perder ni uno al redondear. |
-| `lib/receipt.ts` | Lee el ticket con IA de visión (Claude). Sin API key carga un ticket de ejemplo. |
+| `lib/ocr.ts` + `lib/ocr-parse.ts` | **Lector propio de tickets**: OCR con Tesseract.js en el celular (gratis, sin API, la foto no sale del teléfono) + limpieza de la imagen + reglas para tickets mexicanos. |
+| `lib/receipt.ts` | Respaldo opcional con IA de visión (solo si configuras `ANTHROPIC_API_KEY`). |
 | `lib/pey/` | Cliente de pey, tipos y verificador de webhooks (adaptado de [pey-skill-codi](https://github.com/danterobles/pey-skill-codi), MIT). |
 | `app/api/vaquitas/[id]/pay` | Crea el cobro CoDi por **push** (al celular) o **QR**, con `bankAccountId` del organizador. |
 | `app/api/webhooks/pey` | Verifica firma (Standard Webhooks), deduplica, confirma contra la API y registra el pago. |

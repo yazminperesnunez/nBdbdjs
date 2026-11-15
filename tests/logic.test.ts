@@ -7,6 +7,33 @@ import { isValidClabe, clabeCheckDigit } from '../lib/clabe.ts';
 import { parsePesosToCents } from '../lib/money.ts';
 import { InvalidWebhookError, verifyPeyWebhook } from '../lib/pey/webhook.ts';
 import { parseReceiptJson } from '../lib/receipt-parse.ts';
+import { parseReceiptText } from '../lib/ocr-parse.ts';
+
+test('OCR local: ticket típico con basura, IVA, total y errores de OCR', () => {
+  const text = `TAQUERIA EL GUERO
+RFC GUE850101AB1
+MESA 4   MESERO: JUAN
+FECHA 14/11/2026 20:15
+2 ORD TACOS PASTOR      190.00
+1 GRINGA ARRACHERA      $145.0O
+PAPAS FRANCESA  89,00
+2 x AGUA HORCHATA 45.00 90.00
+.. ~~ 12.00
+SUBTOTAL               514.00
+IVA 16%                 82.24
+TOTAL                 $514.00
+EFECTIVO               600.00
+CAMBIO                  86.00
+GRACIAS POR SU VISITA`;
+  const r = parseReceiptText(text);
+  assert.deepEqual(r.items, [
+    { name: 'Ord Tacos Pastor', quantity: 2, lineTotalCents: 19000 },
+    { name: 'Gringa Arrachera', quantity: 1, lineTotalCents: 14500 },
+    { name: 'Papas Francesa', quantity: 1, lineTotalCents: 8900 },
+    { name: 'Agua Horchata', quantity: 2, lineTotalCents: 9000 },
+  ]);
+  assert.equal(r.totalCents, 51400);
+});
 
 test('lectura del ticket: JSON envuelto, precios como texto y líneas basura', () => {
   const r = parseReceiptJson('Aquí está:\n```json\n{"items":[{"name":"Orden tacos al pastor","quantity":2,"line_total":"$190.00"},{"name":"","line_total":10},{"name":"Agua","quantity":"x","line_total":45.5},{"name":"Cortesía","line_total":0}],"total":"235.50"}\n```');

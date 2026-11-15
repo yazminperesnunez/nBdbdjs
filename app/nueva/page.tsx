@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { adminKey, downscaleImage, meKey, post, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
+import { readReceiptOnDevice } from '@/lib/ocr';
+import { DEMO_ITEMS } from '@/lib/demo-ticket';
 import type { ReceiptItem } from '@/lib/types';
 
 interface Row { name: string; quantity: number; price: string }
@@ -20,22 +22,54 @@ export default function NuevaCuenta() {
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [demoNote, setDemoNote] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ pct: number; label: string } | null>(null);
+  const [lastFile, setLastFile] = useState<File | null>(null);
+  const [printedTotal, setPrintedTotal] = useState<number | null>(null);
 
+  const toRows = (items: ReceiptItem[]) =>
+    items.map((i) => ({ name: i.name, quantity: i.quantity, price: (i.lineTotalCents / 100).toFixed(2) }));
+
+  /** Lector propio: OCR en el celular, gratis y sin mandar la foto a ningún lado. */
   async function onPhoto(file: File | undefined) {
     if (!file) return;
-    setError(null);
-    setReading(true);
+    setError(null); setNote(null); setReading(true); setLastFile(file);
     try {
-      const { base64, mediaType } = await downscaleImage(file);
-      const r = await post<{ items: ReceiptItem[]; demo: boolean }>('/api/receipt', { imageBase64: base64, mediaType });
-      setRows(r.items.map((i) => ({ name: i.name, quantity: i.quantity, price: (i.lineTotalCents / 100).toFixed(2) })));
-      setDemoNote(r.demo);
+      const r = await readReceiptOnDevice(file, (pct, label) => setProgress({ pct, label }));
+      setPrintedTotal(r.totalCents);
+      if (r.items.length === 0) {
+        setRows([{ name: '', quantity: 1, price: '' }]);
+        setError('No alcancé a leer platillos. Intenta otra foto con más luz y el ticket derecho, o captúralos a mano.');
+      } else {
+        setRows(toRows(r.items));
+        setNote('Leído en tu celular. Revisa que los precios estén bien.');
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setReading(false);
+      setReading(false); setProgress(null);
     }
+  }
+
+  /** Respaldo opcional con IA (solo si el servidor tiene ANTHROPIC_API_KEY). */
+  async function readWithAi() {
+    if (!lastFile) return;
+    setError(null); setReading(true); setProgress({ pct: 50, label: 'Leyendo con IA…' });
+    try {
+      const { base64, mediaType } = await downscaleImage(lastFile);
+      const r = await post<{ items: ReceiptItem[]; totalCents: number | null }>('/api/receipt', { imageBase64: base64, mediaType });
+      setRows(toRows(r.items)); setPrintedTotal(r.totalCents);
+      setNote('Leído con IA. Revisa que los precios estén bien.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReading(false); setProgress(null);
+    }
+  }
+
+  function useDemoTicket() {
+    setRows(toRows(DEMO_ITEMS)); setPrintedTotal(null); setError(null);
+    setNote('Ticket de ejemplo para ensayar el demo.');
   }
 
   const items = rows
@@ -76,9 +110,17 @@ export default function NuevaCuenta() {
           <button className="btn" disabled={reading} onClick={() => fileRef.current?.click()}>
             {reading ? 'Leyendo el ticket…' : '📸 Tomar foto del ticket'}
           </button>
-          <button className="btn ghost" onClick={() => setRows([{ name: '', quantity: 1, price: '' }])}>
+          {progress && (
+            <div>
+              <div className="progress"><div style={{ width: `${progress.pct}%` }} /></div>
+              <p className="small muted" style={{ marginTop: 6 }}>{progress.label}</p>
+            </div>
+          )}
+          <p className="small muted">Tip: ticket derecho, con buena luz y que se vea completo.</p>
+          <button className="btn ghost" disabled={reading} onClick={() => setRows([{ name: '', quantity: 1, price: '' }])}>
             o captúralo a mano
           </button>
+          <button className="btn ghost small" disabled={reading} onClick={useDemoTicket}>Usar ticket de ejemplo</button>
         </div>
       )}
 
@@ -91,8 +133,17 @@ export default function NuevaCuenta() {
                 {reading ? 'Leyendo…' : 'Otra foto'}
               </button>
             </div>
-            {demoNote && <p className="notice small">Modo demo: sin ANTHROPIC_API_KEY se carga un ticket de ejemplo.</p>}
-            <p className="small muted">Revisa que esté bien. Puedes corregir nombres y precios.</p>
+            {progress && <p className="small muted">{progress.label} {progress.pct}%</p>}
+            {note && <p className="success small">{note}</p>}
+            {printedTotal !== null && printedTotal !== subtotal && (
+              <p className="notice small">
+                El ticket dice {formatCents(printedTotal)} y la suma de platillos da {formatCents(subtotal)}. Revisa si falta o sobra algo.
+              </p>
+            )}
+            <p className="small muted">Puedes corregir nombres y precios.</p>
+            {lastFile && (
+              <button className="btn ghost small" disabled={reading} onClick={readWithAi}>¿No salió bien? Leer con IA</button>
+            )}
             {rows.map((r, i) => (
               <div className="edit-row" key={i}>
                 <input aria-label="Platillo" placeholder="Platillo" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
