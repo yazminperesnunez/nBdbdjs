@@ -118,6 +118,7 @@ create or replace function record_payment(
 ) returns void
 language plpgsql
 security definer
+set search_path = public
 as $$
 declare
   v_vaquita text;
