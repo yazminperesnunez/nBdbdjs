@@ -137,11 +137,18 @@ export async function runRentPeriod(scheduleId: string, period: string, opts: { 
       const p = (participants ?? []).find((x) => x.name === m.name);
       if (!p) continue;
       if (!m.phone || !m.auto_consent_at) { result.withoutAuto.push(m.name); continue; }
+      const charge = (expirationSec?: number) => createCodiCharge({
+        vaquitaId: newId!, vaquitaTitle: title, participantId: p.id, amountCents: m.amount_cents,
+        method: 'pn', phone: m.phone!, expirationSec,
+      });
       try {
-        await createCodiCharge({
-          vaquitaId: newId, vaquitaTitle: title, participantId: p.id, amountCents: m.amount_cents,
-          method: 'pn', phone: m.phone, expirationSec: RENT_PUSH_EXPIRATION,
-        });
+        try {
+          await charge(RENT_PUSH_EXPIRATION);
+        } catch (e) {
+          // Si pey no acepta una vigencia tan larga, reintentamos con la vigencia normal.
+          if (e instanceof PeyError && (e.type === 'INVALID_PARAMETER' || e.type === 'INVALID_EXPIRATION')) await charge();
+          else throw e;
+        }
         result.sent.push(m.name);
       } catch (e) {
         // Un roomie sin CoDi no detiene a los demás: él paga con la liga o QR.
