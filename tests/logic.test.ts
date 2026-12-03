@@ -9,6 +9,7 @@ import { InvalidWebhookError, verifyPeyWebhook } from '../lib/pey/webhook.ts';
 import { parseReceiptJson } from '../lib/receipt-parse.ts';
 import { parseReceiptText } from '../lib/ocr-parse.ts';
 import { isPhoneNotCodi } from '../lib/pey-errors.ts';
+import { newlyPaid } from '../lib/notify.ts';
 
 test('pey: teléfono sin CoDi se detecta por tipo + mensaje', () => {
   assert.equal(isPhoneNotCodi({ type: 'CREATE_CODI_PN_ERROR', message: 'El teléfono no está registrado en Banxico.' }), true);
@@ -295,4 +296,12 @@ test('invariante con las 3 políticas y muchos montos raros', () => {
       }
     }
   }
+});
+
+test('avisos en vivo: solo cambios a pagado, nunca en la primera carga ni del organizador', () => {
+  const p = (id: string, status: string, is_organizer = false) => ({ id, name: id.toUpperCase(), status, amount_cents: 4100, is_organizer });
+  assert.deepEqual(newlyPaid(null, [p('ana', 'paid')]), []);
+  const prev = [p('ana', 'charging'), p('beto', 'paid'), p('org', 'pending', true)];
+  const next = [p('ana', 'paid'), p('beto', 'paid'), p('org', 'paid', true), p('caro', 'paid')];
+  assert.deepEqual(newlyPaid(prev, next), [{ id: 'ana', name: 'ANA', amountCents: 4100 }]);
 });

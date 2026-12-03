@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { browserDb } from '@/lib/supabase-browser';
 import { adminKey, meKey, post, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import { computeLockShare, splitBill } from '@/lib/split';
+import { newlyPaid, playCoin, unlockAudio, vibrate } from '@/lib/notify';
 import type { Claim, Item, Participant, Vaquita } from '@/lib/types';
 import ProgressCard from './ProgressCard';
 import ItemPicker from './ItemPicker';
@@ -20,6 +21,8 @@ export default function VaquitaView({ id }: { id: string }) {
   const [notFound, setNotFound] = useState(false);
   const [me, setMe] = useState<string | null>(null);
   const [admin, setAdmin] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<Array<{ key: string; text: string }>>([]);
+  const prevParticipants = useRef<Participant[] | null>(null);
 
   const load = useCallback(async () => {
     const sb = browserDb();
@@ -55,6 +58,26 @@ export default function VaquitaView({ id }: { id: string }) {
     return () => { clearInterval(timer); sb.removeChannel(channel); };
   }, [id, load]);
 
+  // Avisos en vivo para el organizador: "💸 Ana te pagó $412" (solo cambios, nunca en la primera carga).
+  useEffect(() => {
+    if (!data) return;
+    const changes = admin ? newlyPaid(prevParticipants.current, data.participants) : [];
+    prevParticipants.current = data.participants;
+    if (changes.length === 0) return;
+    const added = changes.map((c) => ({ key: `${c.id}-${Date.now()}`, text: `💸 ${c.name} te pagó ${formatCents(c.amountCents)}` }));
+    setToasts((t) => [...t, ...added]);
+    playCoin();
+    vibrate(100);
+    for (const a of added) setTimeout(() => setToasts((t) => t.filter((x) => x.key !== a.key)), 4000);
+  }, [data, admin]);
+
+  // El navegador solo deja sonar audio después de un toque del usuario.
+  useEffect(() => {
+    const onFirstTouch = () => unlockAudio();
+    window.addEventListener('pointerdown', onFirstTouch, { once: true });
+    return () => window.removeEventListener('pointerdown', onFirstTouch);
+  }, []);
+
   const chooseMe = (participantId: string) => { store.set(meKey(id), participantId); setMe(participantId); };
 
   if (notFound) {
@@ -68,6 +91,11 @@ export default function VaquitaView({ id }: { id: string }) {
 
   return (
     <main>
+      {toasts.length > 0 && (
+        <div className="toasts" role="status" aria-live="polite">
+          {toasts.map((t) => <div key={t.key} className="toast">{t.text}</div>)}
+        </div>
+      )}
       <p className="small muted" style={{ margin: 0 }}>{vaquita.kind === 'renta' ? '🏠 Renta' : '🧾 Cuenta'} · organiza {vaquita.organizer_name}</p>
       <h1>{vaquita.title}</h1>
 
