@@ -132,6 +132,8 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [policy, setPolicy] = useState<'split_equally' | 'organizer' | 'assign'>('split_equally');
+  const [assignTo, setAssignTo] = useState('');
 
   const splitItems = useMemo(() => items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })), [items]);
   const splitClaims = useMemo(() => claims.map((c) => ({
@@ -179,12 +181,14 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
-  async function close(mode: 'items' | 'equal', unclaimedPolicy: 'split_equally' | 'organizer') {
+  async function close(mode: 'items' | 'equal') {
+    const unclaimedPolicy = mode === 'items' && estimate.unclaimedCents > 0 ? policy : 'split_equally';
+    if (unclaimedPolicy === 'assign' && !assignTo) { setError('Elige a quién asignarle los platillos sin dueño.'); return; }
     const msg = mode === 'equal' ? '¿Dividir parejo entre todos y empezar a cobrar?' : '¿Cerrar la cuenta y empezar a cobrar?';
     if (!window.confirm(msg)) return;
     setBusy(true); setError(null);
     try {
-      await post(`/api/vaquitas/${vaquita.id}/close`, { adminToken, mode, unclaimedPolicy });
+      await post(`/api/vaquitas/${vaquita.id}/close`, { adminToken, mode, unclaimedPolicy, assignTo: unclaimedPolicy === 'assign' ? assignTo : undefined });
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -216,15 +220,38 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
 
       <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} readOnly={iLocked} />
 
-      {estimate.unclaimedCents > 0 && (
-        <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}. Si nadie los marca, se reparten parejo.</p>
+      {estimate.unclaimedCents > 0 && !adminToken && (
+        <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar, el organizador decide qué hacer con eso.</p>
       )}
 
       {adminToken && (
         <div className="card stack">
           <h2>¿Ya marcaron todos?</h2>
-          <button className="btn" disabled={busy || participants.length < 2} onClick={() => close('items', 'split_equally')}>Cerrar y cobrar a cada quien lo suyo</button>
-          <button className="btn secondary" disabled={busy || participants.length < 2} onClick={() => close('equal', 'split_equally')}>Mejor dividir parejo</button>
+          {estimate.unclaimedCents > 0 && (
+            <div className="stack">
+              <p className="notice" style={{ margin: 0 }}>Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar decides qué hacer con eso.</p>
+              <ul className="people small" style={{ marginTop: 0 }}>
+                {estimate.unclaimedItems.map((u) => (
+                  <li key={u.itemId}><span>{items.find((i) => i.id === u.itemId)?.name ?? 'Platillo'}</span><strong>{formatCents(u.cents)}</strong></li>
+                ))}
+              </ul>
+              <div className="chips" role="radiogroup" aria-label="Platillos sin dueño">
+                <button className="chip" aria-pressed={policy === 'split_equally'} onClick={() => setPolicy('split_equally')}>Repartir entre los que faltan</button>
+                <button className="chip" aria-pressed={policy === 'organizer'} onClick={() => setPolicy('organizer')}>Me lo quedo yo</button>
+                <button className="chip" aria-pressed={policy === 'assign'} onClick={() => setPolicy('assign')}>Asignar a…</button>
+              </div>
+              {policy === 'assign' && (
+                <select aria-label="Asignar a" value={assignTo} onChange={(e) => setAssignTo(e.target.value)}>
+                  <option value="">Elige a alguien</option>
+                  {participants.filter((p) => !p.locked_at).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}{p.is_organizer ? ' (yo)' : ''}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+          <button className="btn" disabled={busy || participants.length < 2} onClick={() => close('items')}>Cerrar y cobrar a cada quien lo suyo</button>
+          <button className="btn secondary" disabled={busy || participants.length < 2} onClick={() => close('equal')}>Mejor dividir parejo</button>
           {participants.length < 2 && <p className="small muted center">Comparte el QR para que se unan tus amigos.</p>}
           {error && <p className="error">{error}</p>}
         </div>

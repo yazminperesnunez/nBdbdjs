@@ -257,3 +257,42 @@ test('cerrar parejo con un congelado: el resto se reparte parejo entre los demá
   assert.ok(Math.max(...unlocked) - Math.min(...unlocked) <= 1);
   assert.equal(r.shares.find((s) => s.locked)!.totalCents, lockA.totalCents);
 });
+
+test('platillos sin dueño "Asignar a…": todo va a esa persona y la invariante se cumple', () => {
+  const { items, claims, participants } = mixed();
+  const r = closeShares({ items, claims, participants, tipPercent: 15, mode: 'items', unclaimedPolicy: 'assign', assignTo: 'c' });
+  const by = Object.fromEntries(r.shares.map((s) => [s.participantId, s]));
+  assert.equal(by.c.subtotalCents, 7703); // C no marcó nada: solo el postre asignado
+  assert.equal(sumTotals(r.shares), r.totalCents);
+  // No se puede asignar a alguien que ya congeló
+  assert.throws(() => closeShares({ items, claims, participants, tipPercent: 15, mode: 'items', unclaimedPolicy: 'assign', assignTo: 'a' }));
+  assert.throws(() => closeShares({ items, claims, participants, tipPercent: 15, mode: 'items', unclaimedPolicy: 'assign' }));
+});
+
+test('invariante con las 3 políticas y muchos montos raros', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const rnd = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
+    const ids = ['org', 'p1', 'p2', 'p3', 'p4'];
+    const items = Array.from({ length: 2 + rnd(5) }, (_, k) => ({ id: `i${k}`, lineTotalCents: 1 + rnd(50000) }));
+    const claims: SplitClaim[] = [];
+    for (const it of items) for (const id of ids) if (rnd(3) === 0) claims.push({ participantId: id, itemId: it.id, weight: 1 + rnd(3) });
+    const tip = [0, 10, 15, 12.5][rnd(4)];
+    const lockedIds: string[] = [];
+    const amounts: Record<string, number> = {};
+    for (const id of ['p1', 'p2']) {
+      if (rnd(2) === 0) continue;
+      const share = computeLockShare({ items, claims, participantId: id, tipPercent: tip, lockedParticipantIds: lockedIds });
+      if (share.portions.length === 0) continue;
+      for (const p of share.portions) claims.find((c) => c.participantId === id && c.itemId === p.itemId)!.lockedCents = p.cents;
+      lockedIds.push(id); amounts[id] = share.totalCents;
+    }
+    const participants = ids.map((id) => ({ id, isOrganizer: id === 'org', lockedAmountCents: amounts[id] ?? null }));
+    for (const unclaimedPolicy of ['split_equally', 'organizer', 'assign'] as const) {
+      for (const mode of ['items', 'equal'] as const) {
+        const r = closeShares({ items, claims, participants, tipPercent: tip, mode, unclaimedPolicy, assignTo: 'p3' });
+        assert.equal(sumTotals(r.shares), r.totalCents, `seed ${seed} ${unclaimedPolicy} ${mode}`);
+        for (const id of lockedIds) assert.equal(r.shares.find((s) => s.participantId === id)!.totalCents, amounts[id]);
+      }
+    }
+  }
+});

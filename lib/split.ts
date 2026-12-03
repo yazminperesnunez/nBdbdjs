@@ -19,7 +19,8 @@ export interface SplitClaim {
   lockedCents?: number | null; // porción congelada (solo para quien ya congeló)
 }
 
-export type UnclaimedPolicy = 'split_equally' | 'organizer';
+/** Qué hacer con lo que nadie (sin congelar) marcó: repartir entre los que faltan, el organizador, o asignarlo a alguien. */
+export type UnclaimedPolicy = 'split_equally' | 'organizer' | 'assign';
 
 export interface SplitInput {
   items: SplitItem[];
@@ -28,6 +29,7 @@ export interface SplitInput {
   tipPercent: number; // 0-100. En México la propina es voluntaria: la decide el grupo
   unclaimedPolicy?: UnclaimedPolicy;
   organizerId?: string; // requerido si unclaimedPolicy = 'organizer'; recibe los centavos de redondeo de la propina
+  assignTo?: string;    // requerido si unclaimedPolicy = 'assign': alguien sin congelar (o el organizador)
   /** Quienes ya congelaron: participantId → amount_cents fijado (subtotal + propina). No reciben nada más. */
   lockedAmounts?: Record<string, number>;
 }
@@ -98,6 +100,10 @@ export function splitBill(input: SplitInput): SplitResult {
   const isLocked = (id: string) => Object.prototype.hasOwnProperty.call(lockedAmounts, id);
   if (input.organizerId && isLocked(input.organizerId)) throw new Error('organizer cannot be locked');
 
+  if (policy === 'assign' && (!input.assignTo || !participantIds.includes(input.assignTo) || isLocked(input.assignTo))) {
+    throw new Error('assignTo must be an unlocked participant when unclaimedPolicy is "assign"');
+  }
+
   const allowed = new Set(participantIds);
   const unlockedIds = participantIds.filter((id) => !isLocked(id));
   const subtotals = new Map(unlockedIds.map((id) => [id, 0]));
@@ -120,8 +126,9 @@ export function splitBill(input: SplitInput): SplitResult {
 
   // Lo que nadie (sin congelar) marcó: solo entre participantes sin congelar.
   if (unclaimedCents > 0 && unlockedIds.length > 0) {
-    if (policy === 'organizer') {
-      subtotals.set(input.organizerId!, subtotals.get(input.organizerId!)! + unclaimedCents);
+    if (policy === 'organizer' || policy === 'assign') {
+      const who = policy === 'organizer' ? input.organizerId! : input.assignTo!;
+      subtotals.set(who, subtotals.get(who)! + unclaimedCents);
     } else {
       allocate(unclaimedCents, unlockedIds.map(() => 1)).forEach((p, i) => subtotals.set(unlockedIds[i], subtotals.get(unlockedIds[i])! + p));
     }
@@ -248,6 +255,7 @@ export interface CloseInput {
   tipPercent: number;
   mode: 'items' | 'equal';
   unclaimedPolicy: UnclaimedPolicy;
+  assignTo?: string;
 }
 
 /**
@@ -277,8 +285,9 @@ export function closeShares(input: CloseInput): { shares: ParticipantShare[]; to
     claims: input.claims,
     participantIds: input.participants.map((p) => p.id),
     tipPercent: input.tipPercent,
-    unclaimedPolicy: organizer ? input.unclaimedPolicy : 'split_equally',
+    unclaimedPolicy: organizer || input.unclaimedPolicy === 'assign' ? input.unclaimedPolicy : 'split_equally',
     organizerId: organizer?.id,
+    assignTo: input.assignTo,
     lockedAmounts,
   });
   return { shares: r.shares, totalCents: r.totalCents, unclaimedCents: r.unclaimedCents };

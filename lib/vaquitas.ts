@@ -57,12 +57,17 @@ async function loadVaquitaData(id: string) {
  * - Quien ya congeló su parte conserva su monto (y su estado de pago).
  * - El organizador ya pagó (o pagará) la cuenta en el restaurante: su parte queda como pagada.
  */
-export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy: UnclaimedPolicy) {
+export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy: UnclaimedPolicy, assignTo?: string) {
   const vaquita = await getVaquita(id);
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'Esta vaquita ya está cerrada.');
 
   const pre = await loadVaquitaData(id);
   if (pre.participants.length < 2) throw new HttpError(400, 'Se necesitan al menos 2 personas para dividir.');
+  if (unclaimedPolicy === 'assign') {
+    const target = pre.participants.find((p) => p.id === assignTo);
+    if (!target) throw new HttpError(400, 'Elige a quién asignarle los platillos sin dueño.');
+    if (target.locked_at) throw new HttpError(400, `${target.name} ya pagó su parte: elige a alguien que no haya terminado.`);
+  }
 
   // 1) Cambio atómico de estado: desde aquí nadie más puede congelar (lock_participant exige 'selecting'
   //    y bloquea la fila de la vaquita, así que este UPDATE espera a cualquier congelado en curso).
@@ -82,6 +87,7 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
       tipPercent: Number(vaquita.tip_percent),
       mode,
       unclaimedPolicy,
+      assignTo,
     });
 
     for (const s of shares) {
