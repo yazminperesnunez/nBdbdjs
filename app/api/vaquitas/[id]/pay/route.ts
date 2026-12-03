@@ -26,9 +26,11 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const body = await readJson<PayBody>(req);
   const vaquita = await getVaquita(id);
-  if (vaquita.status !== 'collecting') throw new HttpError(409, vaquita.status === 'complete' ? 'Esta vaquita ya está completa.' : 'El organizador todavía no cierra la cuenta.');
-
   const participant = await getParticipant(id, body.participantId);
+  // Se puede pagar cuando el organizador cerró, o antes si la persona ya congeló su parte ("Ya terminé").
+  const canPay = vaquita.status === 'collecting' || (vaquita.status === 'selecting' && Boolean(participant.locked_at));
+  if (!canPay) throw new HttpError(409, vaquita.status === 'complete' ? 'Esta vaquita ya está completa.' : 'El organizador todavía no cierra la cuenta.');
+
   if (participant.status === 'paid') throw new HttpError(409, 'Ya pagaste tu parte.');
   const amountCents = participant.amount_cents ?? 0;
   if (amountCents <= 0) throw new HttpError(400, 'No tienes monto por pagar.');

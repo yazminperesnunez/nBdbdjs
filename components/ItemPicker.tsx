@@ -5,12 +5,15 @@ import { post } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import type { Claim, Item, Participant } from '@/lib/types';
 
-export default function ItemPicker({ vaquitaId, items, participants, claims, me, onChange }: {
+export default function ItemPicker({ vaquitaId, items, participants, claims, me, onChange, readOnly = false }: {
   vaquitaId: string; items: Item[]; participants: Participant[]; claims: Claim[]; me: Participant; onChange: () => void;
+  readOnly?: boolean; // ya congeló: ve los platillos pero no puede cambiarlos
 }) {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const nameOf = (id: string) => participants.find((p) => p.id === id)?.name ?? '¿?';
+  const statusOf = (id: string) => participants.find((p) => p.id === id)?.status;
+  const joinNames = (names: string[]) => names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
 
   async function setWeight(itemId: string, weight: number) {
     setPending(itemId); setError(null);
@@ -22,23 +25,32 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
 
   return (
     <div className="card">
-      <h2>Toca lo que pediste</h2>
-      <p className="small muted">Si lo compartieron, márquenlo varios y se divide entre ustedes.</p>
+      <h2>{readOnly ? 'Lo que marcaste' : 'Toca lo que pediste'}</h2>
+      {!readOnly && <p className="small muted">Si lo compartieron, márquenlo varios y se divide entre ustedes.</p>}
       {items.map((item) => {
         const itemClaims = claims.filter((c) => c.item_id === item.id);
         const myClaim = itemClaims.find((c) => c.participant_id === me.id);
         const weight = myClaim ? Number(myClaim.weight) : 0;
+        const lockedClaims = itemClaims.filter((c) => c.locked_cents !== null && c.locked_cents !== undefined);
+        const paidNames = lockedClaims.filter((c) => statusOf(c.participant_id) === 'paid').map((c) => nameOf(c.participant_id));
+        const frozenNames = lockedClaims.filter((c) => statusOf(c.participant_id) !== 'paid').map((c) => nameOf(c.participant_id));
         return (
           <div key={item.id}>
             <button
               className={`item${myClaim ? ' mine' : ''}`}
-              disabled={pending === item.id}
+              disabled={pending === item.id || readOnly}
               onClick={() => setWeight(item.id, myClaim ? 0 : 1)}
               aria-pressed={Boolean(myClaim)}
             >
               <span className="check" aria-hidden>{myClaim ? '✓' : ''}</span>
               <span className="grow">
                 <span style={{ display: 'block', fontWeight: 600 }}>{item.quantity > 1 ? `${item.quantity}× ` : ''}{item.name}</span>
+                {paidNames.length > 0 && (
+                  <span className="who" style={{ display: 'block' }}>🔒 {joinNames(paidNames)} ya {paidNames.length > 1 ? 'pagaron' : 'pagó'} su parte</span>
+                )}
+                {frozenNames.length > 0 && (
+                  <span className="who" style={{ display: 'block' }}>🔒 {joinNames(frozenNames)} ya {frozenNames.length > 1 ? 'apartaron' : 'apartó'} su parte</span>
+                )}
                 {itemClaims.length > 0 && (
                   <span className="who">
                     {itemClaims.map((c) => `${nameOf(c.participant_id)}${Number(c.weight) > 1 ? ` ×${c.weight}` : ''}`).join(', ')}
@@ -47,7 +59,7 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
               </span>
               <strong>{formatCents(item.line_total_cents)}</strong>
             </button>
-            {myClaim && item.quantity > 1 && (
+            {myClaim && item.quantity > 1 && !readOnly && (
               <div className="row small muted" style={{ justifyContent: 'flex-end', margin: '-4px 4px 8px' }}>
                 <span>¿Cuántos fueron tuyos?</span>
                 <button className="icon-btn" aria-label="Menos" disabled={weight <= 1} onClick={() => setWeight(item.id, weight - 1)}>−</button>

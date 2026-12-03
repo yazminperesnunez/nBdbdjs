@@ -14,6 +14,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const vaquita = await getVaquita(id);
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró.');
   const participant = await getParticipant(id, participantId);
+  if (participant.locked_at) throw new HttpError(409, 'Ya congelaste tu parte: ya no puedes cambiar tus platillos.');
   if (typeof itemId !== 'string') throw new HttpError(400, 'Falta el platillo.');
 
   const { data: item } = await db().from('items').select('id').eq('id', itemId).eq('vaquita_id', id).maybeSingle();

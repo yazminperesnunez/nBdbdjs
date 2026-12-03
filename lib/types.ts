@@ -32,6 +32,7 @@ export interface Participant {
   amount_cents: number | null;
   status: 'pending' | 'charging' | 'paid';
   paid_at: string | null;
+  locked_at: string | null; // congeló su parte ("Ya terminé, pagar mi parte")
   created_at: string;
 }
 
@@ -40,6 +41,7 @@ export interface Claim {
   item_id: string;
   vaquita_id: string;
   weight: number;
+  locked_cents: number | null; // porción congelada de ese platillo
 }
 
 export interface ReceiptItem {

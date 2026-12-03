@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { browserDb } from '@/lib/supabase-browser';
 import { adminKey, meKey, post, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
-import { splitBill } from '@/lib/split';
+import { computeLockShare, splitBill } from '@/lib/split';
 import type { Claim, Item, Participant, Vaquita } from '@/lib/types';
 import ProgressCard from './ProgressCard';
 import ItemPicker from './ItemPicker';
@@ -113,7 +113,7 @@ export default function VaquitaView({ id }: { id: string }) {
               <span>{p.name}{p.id === me ? ' (tú)' : ''}{p.is_organizer ? ' · organiza' : ''}</span>
               <span className="row">
                 {p.amount_cents !== null && <span className="small">{formatCents(p.amount_cents)}</span>}
-                {vaquita.status !== 'selecting' && (
+                {(vaquita.status !== 'selecting' || p.locked_at) && (
                   <span className={`badge ${p.status}`}>{p.status === 'paid' ? '✓ pagó' : p.status === 'charging' ? 'pagando…' : 'pendiente'}</span>
                 )}
               </span>
@@ -133,12 +133,42 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const estimate = useMemo(() => splitBill({
-    items: items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })),
-    claims: claims.map((c) => ({ participantId: c.participant_id, itemId: c.item_id, weight: Number(c.weight) })),
-    participantIds: participants.map((p) => p.id),
-    tipPercent: Number(vaquita.tip_percent),
-  }), [items, claims, participants, vaquita.tip_percent]);
+  const splitItems = useMemo(() => items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })), [items]);
+  const splitClaims = useMemo(() => claims.map((c) => ({
+    participantId: c.participant_id, itemId: c.item_id, weight: Number(c.weight), lockedCents: c.locked_cents ?? null,
+  })), [claims]);
+  const lockedIds = useMemo(() => participants.filter((p) => p.locked_at).map((p) => p.id), [participants]);
+
+  const estimate = useMemo(() => {
+    const lockedAmounts: Record<string, number> = {};
+    for (const p of participants) if (p.locked_at) lockedAmounts[p.id] = p.amount_cents ?? 0;
+    return splitBill({
+      items: splitItems,
+      claims: splitClaims,
+      participantIds: participants.map((p) => p.id),
+      tipPercent: Number(vaquita.tip_percent),
+      organizerId: participants.find((p) => p.is_organizer)?.id,
+      lockedAmounts,
+    });
+  }, [splitItems, splitClaims, participants, vaquita.tip_percent]);
+
+  // Lo que pagaría si congela AHORA ("Ya terminé, pagar mi parte")
+  const lockPreview = useMemo(() => {
+    if (!mine || mine.is_organizer || mine.locked_at) return null;
+    try {
+      return computeLockShare({ items: splitItems, claims: splitClaims, participantId: mine.id, tipPercent: Number(vaquita.tip_percent), lockedParticipantIds: lockedIds });
+    } catch { return null; }
+  }, [mine, splitItems, splitClaims, vaquita.tip_percent, lockedIds]);
+
+  async function lockMine() {
+    if (!mine || !lockPreview) return;
+    if (!window.confirm(`¿Ya terminaste? Tu parte queda fija en ${formatCents(lockPreview.totalCents)} y ya no podrás cambiar tus platillos.`)) return;
+    setBusy(true); setError(null);
+    try {
+      await post(`/api/vaquitas/${vaquita.id}/participants/${mine.id}/lock`, {});
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
 
   async function join() {
     setBusy(true); setError(null);
@@ -171,9 +201,20 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   }
 
   const myShare = estimate.shares.find((s) => s.participantId === mine.id);
+  const iLocked = Boolean(mine.locked_at);
   return (
     <>
-      <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} />
+      {iLocked && mine.status !== 'paid' && (
+        <>
+          <p className="small muted center">Congelaste tu parte. Págala ahora; los demás siguen eligiendo.</p>
+          <PayPanel vaquitaId={vaquita.id} participant={mine} />
+        </>
+      )}
+      {iLocked && mine.status === 'paid' && (
+        <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+      )}
+
+      <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} readOnly={iLocked} />
 
       {estimate.unclaimedCents > 0 && (
         <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}. Si nadie los marca, se reparten parejo.</p>
@@ -189,12 +230,22 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
         </div>
       )}
 
-      <div className="sticky-bottom">
-        <div className="card row between" style={{ margin: 0 }}>
-          <span className="muted">Tu parte estimada</span>
-          <strong style={{ fontSize: '1.4rem' }}>{formatCents(myShare?.totalCents ?? 0)}</strong>
+      {!adminToken && error && <p className="error center">{error}</p>}
+
+      {!iLocked && (
+        <div className="sticky-bottom">
+          {lockPreview && !mine.is_organizer ? (
+            <button className="btn" disabled={busy || lockPreview.portions.length === 0 || lockPreview.totalCents === 0} onClick={lockMine}>
+              {lockPreview.portions.length === 0 ? 'Marca lo que pediste' : `Ya terminé, pagar mi parte · ${formatCents(lockPreview.totalCents)}`}
+            </button>
+          ) : (
+            <div className="card row between" style={{ margin: 0 }}>
+              <span className="muted">Tu parte estimada</span>
+              <strong style={{ fontSize: '1.4rem' }}>{formatCents(myShare?.totalCents ?? 0)}</strong>
+            </div>
+          )}
         </div>
-      </div>
+      )}
     </>
   );
 }

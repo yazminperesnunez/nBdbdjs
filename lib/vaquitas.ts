@@ -2,7 +2,7 @@ import 'server-only';
 import { timingSafeEqual } from 'node:crypto';
 import { db } from './supabase-server';
 import { HttpError } from './http';
-import { splitBill, splitEqually, type UnclaimedPolicy } from './split';
+import { closeShares, computeLockShare, lockSnapshot, type LockShare, type UnclaimedPolicy } from './split';
 import type { Claim, Item, Participant, Vaquita } from './types';
 
 export async function getVaquita(id: string): Promise<Vaquita> {
@@ -37,58 +37,128 @@ export async function getParticipant(vaquitaId: string, participantId: unknown):
 
 export type CloseMode = 'items' | 'equal';
 
+const toSplitClaims = (claims: Claim[]) => claims.map((c) => ({
+  participantId: c.participant_id, itemId: c.item_id, weight: Number(c.weight), lockedCents: c.locked_cents ?? null,
+}));
+const toSplitItems = (items: Item[]) => items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents }));
+
+async function loadVaquitaData(id: string) {
+  const [{ data: items, error: e1 }, { data: participants, error: e2 }, { data: claims, error: e3 }] = await Promise.all([
+    db().from('items').select('*').eq('vaquita_id', id),
+    db().from('participants').select('*').eq('vaquita_id', id).order('created_at'),
+    db().from('claims').select('*').eq('vaquita_id', id),
+  ]);
+  if (e1 || e2 || e3) throw e1 ?? e2 ?? e3;
+  return { items: (items ?? []) as Item[], participants: (participants ?? []) as Participant[], claims: (claims ?? []) as Claim[] };
+}
+
 /**
- * Cierra la selección y congela cuánto paga cada quien.
- * El organizador ya pagó la cuenta al restaurante, así que su parte queda como pagada.
+ * Cierra la selección y fija cuánto paga cada quien.
+ * - Quien ya congeló su parte conserva su monto (y su estado de pago).
+ * - El organizador ya pagó (o pagará) la cuenta en el restaurante: su parte queda como pagada.
  */
 export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy: UnclaimedPolicy) {
   const vaquita = await getVaquita(id);
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'Esta vaquita ya está cerrada.');
 
-  const [{ data: items }, { data: participants }, { data: claims }] = await Promise.all([
-    db().from('items').select('*').eq('vaquita_id', id),
-    db().from('participants').select('*').eq('vaquita_id', id).order('created_at'),
-    db().from('claims').select('*').eq('vaquita_id', id),
-  ]);
-  const ps = (participants ?? []) as Participant[];
-  if (ps.length < 2) throw new HttpError(400, 'Se necesitan al menos 2 personas para dividir.');
-  const organizer = ps.find((p) => p.is_organizer);
-  const its = (items ?? []) as Item[];
-  const billCents = its.reduce((a, i) => a + i.line_total_cents, 0);
-  const tipCents = Math.round((billCents * Number(vaquita.tip_percent)) / 100);
+  const pre = await loadVaquitaData(id);
+  if (pre.participants.length < 2) throw new HttpError(400, 'Se necesitan al menos 2 personas para dividir.');
 
-  const shares = mode === 'equal'
-    ? splitEqually(billCents + tipCents, ps.map((p) => p.id))
-    : splitBill({
-        items: its.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })),
-        claims: ((claims ?? []) as Claim[]).map((c) => ({ participantId: c.participant_id, itemId: c.item_id, weight: Number(c.weight) })),
-        participantIds: ps.map((p) => p.id),
-        tipPercent: Number(vaquita.tip_percent),
-        unclaimedPolicy: organizer ? unclaimedPolicy : 'split_equally',
-        organizerId: organizer?.id,
-      }).shares;
-
+  // 1) Cambio atómico de estado: desde aquí nadie más puede congelar (lock_participant exige 'selecting'
+  //    y bloquea la fila de la vaquita, así que este UPDATE espera a cualquier congelado en curso).
   const now = new Date().toISOString();
-  for (const s of shares) {
-    const p = ps.find((x) => x.id === s.participantId)!;
-    const paid = p.is_organizer || s.totalCents === 0;
-    const { error } = await db().from('participants').update({
-      amount_cents: s.totalCents,
-      status: paid ? 'paid' : 'pending',
-      paid_at: paid ? now : null,
-    }).eq('id', s.participantId);
-    if (error) throw error;
+  const { data: flipped, error: flipErr } = await db().from('vaquitas')
+    .update({ status: 'collecting', closed_at: now }).eq('id', id).eq('status', 'selecting').select('id');
+  if (flipErr) throw flipErr;
+  if (!flipped || flipped.length === 0) throw new HttpError(409, 'Esta vaquita ya está cerrada.');
+
+  try {
+    // 2) Leemos el estado definitivo (con los congelados que hayan entrado justo antes) y calculamos.
+    const { items, participants: ps, claims } = await loadVaquitaData(id);
+    const { shares, totalCents } = closeShares({
+      items: toSplitItems(items),
+      claims: toSplitClaims(claims),
+      participants: ps.map((p) => ({ id: p.id, isOrganizer: p.is_organizer, lockedAmountCents: p.locked_at ? p.amount_cents ?? 0 : null })),
+      tipPercent: Number(vaquita.tip_percent),
+      mode,
+      unclaimedPolicy,
+    });
+
+    for (const s of shares) {
+      if (s.locked) continue; // ya congeló: no se toca su monto ni su pago
+      const p = ps.find((x) => x.id === s.participantId)!;
+      const paid = p.is_organizer || s.totalCents === 0;
+      const { error } = await db().from('participants').update({
+        amount_cents: s.totalCents,
+        status: paid ? 'paid' : 'pending',
+        paid_at: paid ? now : null,
+      }).eq('id', s.participantId);
+      if (error) throw error;
+    }
+
+    const { error: totErr } = await db().from('vaquitas').update({ total_cents: totalCents }).eq('id', id);
+    if (totErr) throw totErr;
+
+    // 3) Si ya no queda nadie por pagar (p. ej. todos congelaron y pagaron), se completa.
+    await completeIfAllPaid(id);
+    return { shares, totalCents };
+  } catch (e) {
+    // Regresamos a 'selecting' para poder reintentar el cierre.
+    await db().from('vaquitas').update({ status: 'selecting', closed_at: null }).eq('id', id).eq('status', 'collecting');
+    throw e;
   }
+}
 
-  const allPaid = shares.every((s) => ps.find((p) => p.id === s.participantId)!.is_organizer || s.totalCents === 0);
-  const { error } = await db().from('vaquitas').update({
-    status: allPaid ? 'complete' : 'collecting',
-    total_cents: billCents + tipCents,
-    closed_at: now,
-  }).eq('id', id);
+async function completeIfAllPaid(id: string) {
+  const { data: pending, error } = await db().from('participants').select('id').eq('vaquita_id', id).neq('status', 'paid').limit(1);
   if (error) throw error;
+  if (!pending || pending.length === 0) {
+    const { error: e2 } = await db().from('vaquitas').update({ status: 'complete' }).eq('id', id).eq('status', 'collecting');
+    if (e2) throw e2;
+  }
+}
 
-  return { shares, totalCents: billCents + tipCents };
+/**
+ * "Ya terminé, pagar mi parte": congela la parte de un participante mientras los demás siguen eligiendo.
+ * El cálculo vive en lib/split.ts (computeLockShare); la función SQL lock_participant lo aplica dentro de un
+ * lock de la vaquita y lo rechaza si el estado cambió en medio (LOCK_CONFLICT) → recalculamos y reintentamos.
+ */
+export async function lockParticipant(vaquitaId: string, participantId: string): Promise<LockShare> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const vaquita = await getVaquita(vaquitaId);
+    if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró: tu parte ya está calculada.');
+    const { items, participants, claims } = await loadVaquitaData(vaquitaId);
+    const me = participants.find((p) => p.id === participantId);
+    if (!me) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
+    if (me.is_organizer) throw new HttpError(400, 'Quien organiza paga al final.');
+    if (me.locked_at) throw new HttpError(409, 'Ya congelaste tu parte.');
+
+    const input = {
+      items: toSplitItems(items),
+      claims: toSplitClaims(claims),
+      participantId,
+      tipPercent: Number(vaquita.tip_percent),
+      lockedParticipantIds: participants.filter((p) => p.locked_at).map((p) => p.id),
+    };
+    const share = computeLockShare(input);
+    if (share.portions.length === 0) throw new HttpError(400, 'Marca al menos un platillo antes de pagar.');
+    if (share.totalCents === 0) throw new HttpError(400, 'Tu parte quedó en $0: no tienes nada que pagar.');
+
+    const { error } = await db().rpc('lock_participant', {
+      p_participant_id: participantId,
+      p_portions: share.portions.map((p) => ({ item_id: p.itemId, cents: p.cents })),
+      p_amount_cents: share.totalCents,
+      p_snapshot: lockSnapshot(input),
+    });
+    if (!error) return share;
+    const msg = String(error.message ?? '');
+    if (msg.includes('LOCK_CONFLICT')) continue; // alguien congeló o marcó en medio: recalcular
+    if (msg.includes('NOT_SELECTING')) throw new HttpError(409, 'La cuenta ya se cerró: tu parte ya está calculada.');
+    if (msg.includes('ALREADY_LOCKED')) throw new HttpError(409, 'Ya congelaste tu parte.');
+    if (msg.includes('ORGANIZER_CANNOT_LOCK')) throw new HttpError(400, 'Quien organiza paga al final.');
+    throw error;
+  }
+  throw new HttpError(409, 'Varias personas estaban pagando al mismo tiempo. Intenta de nuevo.');
 }
 
 /** Registra un pago confirmado (idempotente: transactionId único en la función SQL). */

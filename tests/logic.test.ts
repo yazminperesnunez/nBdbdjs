@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { allocate, splitBill, splitEqually } from '../lib/split.ts';
+import { allocate, splitBill, splitEqually, computeLockShare, lockSnapshot, closeShares, type SplitClaim } from '../lib/split.ts';
 import { isValidClabe, clabeCheckDigit } from '../lib/clabe.ts';
 import { parsePesosToCents } from '../lib/money.ts';
 import { InvalidWebhookError, verifyPeyWebhook } from '../lib/pey/webhook.ts';
@@ -140,4 +140,120 @@ test('webhook Standard Webhooks: firma válida, cuerpo alterado y timestamp viej
   assert.equal(verifyPeyWebhook(body, sign(body), secret).type, 'codi.pn.payment_received');
   assert.throws(() => verifyPeyWebhook(body + ' ', sign(body), secret), InvalidWebhookError);
   assert.throws(() => verifyPeyWebhook(body, sign(body, Math.floor(Date.now() / 1000) - 3600), secret), InvalidWebhookError);
+});
+
+// ───────────────── Opción A: congelar mi parte ─────────────────
+
+const sumTotals = (shares: Array<{ totalCents: number }>) => shares.reduce((a, s) => a + s.totalCents, 0);
+
+test('congelar con platillo compartido: A congela 1 de 2 tacos y luego C se suma, sin cobrar de más', () => {
+  const items = [{ id: 'tacos', lineTotalCents: 20001 }];
+  const claims: SplitClaim[] = [
+    { participantId: 'a', itemId: 'tacos', weight: 1 },
+    { participantId: 'b', itemId: 'tacos', weight: 1 },
+  ];
+  const a = computeLockShare({ items, claims, participantId: 'a', tipPercent: 10, lockedParticipantIds: [] });
+  assert.deepEqual(a.portions, [{ itemId: 'tacos', cents: 10001 }]);
+  assert.equal(a.tipCents, 1000);
+  assert.equal(a.totalCents, 11001);
+
+  // A queda congelado; C se suma al mismo platillo después
+  claims[0].lockedCents = 10001;
+  claims.push({ participantId: 'c', itemId: 'tacos', weight: 1 });
+  const close = closeShares({
+    items, claims, tipPercent: 10, mode: 'items', unclaimedPolicy: 'split_equally',
+    participants: [
+      { id: 'org', isOrganizer: true, lockedAmountCents: null },
+      { id: 'a', isOrganizer: false, lockedAmountCents: 11001 },
+      { id: 'b', isOrganizer: false, lockedAmountCents: null },
+      { id: 'c', isOrganizer: false, lockedAmountCents: null },
+    ],
+  });
+  const by = Object.fromEntries(close.shares.map((s) => [s.participantId, s]));
+  // Porciones del platillo: A 10001 + B 5000 + C 5000 = 20001 (= total de la línea)
+  assert.equal(by.a.subtotalCents + by.b.subtotalCents + by.c.subtotalCents, 20001);
+  assert.equal(by.a.totalCents, 11001); // A conserva su monto
+  assert.equal(by.a.locked, true);
+  assert.equal(sumTotals(close.shares), close.totalCents);
+  assert.equal(close.totalCents, 20001 + 2000);
+});
+
+test('congelar: un segundo congelado toma su parte de lo restante con pesos', () => {
+  const items = [{ id: 't', lineTotalCents: 9000 }];
+  const claims: SplitClaim[] = [
+    { participantId: 'a', itemId: 't', weight: 1, lockedCents: 3000 }, // ya congeló 1 de 3
+    { participantId: 'b', itemId: 't', weight: 2 },
+  ];
+  const b = computeLockShare({ items, claims, participantId: 'b', tipPercent: 0, lockedParticipantIds: ['a'] });
+  assert.deepEqual(b.portions, [{ itemId: 't', cents: 6000 }]);
+});
+
+test('huella del congelado: cambia si alguien más marca o congela el mismo platillo', () => {
+  const claims: SplitClaim[] = [
+    { participantId: 'b', itemId: 'i2', weight: 2 },
+    { participantId: 'a', itemId: 'i1', weight: 1 },
+    { participantId: 'a', itemId: 'i2', weight: 1 },
+  ];
+  const base = { claims, participantId: 'a', lockedParticipantIds: [] as string[] };
+  assert.equal(lockSnapshot(base), 'i1|0|a:1.00;i2|0|a:1.00,b:2.00');
+  assert.notEqual(lockSnapshot({ ...base, claims: [...claims, { participantId: 'c', itemId: 'i2', weight: 1 }] }), lockSnapshot(base));
+  assert.equal(lockSnapshot({ ...base, claims: [claims[1], claims[2], { ...claims[0], lockedCents: 500 }], lockedParticipantIds: ['b'] }), 'i1|0|a:1.00;i2|500|a:1.00');
+});
+
+const mixed = () => {
+  // Org pidió papas; A y B comparten pizza; A congeló su mitad; C no marcó nada; nadie marcó el postre.
+  const items = [
+    { id: 'pizza', lineTotalCents: 30001 },
+    { id: 'papas', lineTotalCents: 8900 },
+    { id: 'postre', lineTotalCents: 7703 },
+  ];
+  const claims: SplitClaim[] = [
+    { participantId: 'a', itemId: 'pizza', weight: 1 },
+    { participantId: 'b', itemId: 'pizza', weight: 1 },
+    { participantId: 'org', itemId: 'papas', weight: 1 },
+  ];
+  const lockA = computeLockShare({ items, claims, participantId: 'a', tipPercent: 15, lockedParticipantIds: [] });
+  claims[0].lockedCents = lockA.portions[0].cents;
+  const participants = [
+    { id: 'org', isOrganizer: true, lockedAmountCents: null },
+    { id: 'a', isOrganizer: false, lockedAmountCents: lockA.totalCents },
+    { id: 'b', isOrganizer: false, lockedAmountCents: null },
+    { id: 'c', isOrganizer: false, lockedAmountCents: null },
+  ];
+  return { items, claims, participants, lockA };
+};
+
+test('cerrar con congelados y sin congelar: suma = cuenta + propina al centavo (repartir y organizador)', () => {
+  for (const unclaimedPolicy of ['split_equally', 'organizer'] as const) {
+    const { items, claims, participants, lockA } = mixed();
+    const r = closeShares({ items, claims, participants, tipPercent: 15, mode: 'items', unclaimedPolicy });
+    const bill = 30001 + 8900 + 7703;
+    assert.equal(r.totalCents, bill + Math.round(bill * 0.15));
+    assert.equal(sumTotals(r.shares), r.totalCents, unclaimedPolicy);
+    assert.equal(r.unclaimedCents, 7703);
+    const by = Object.fromEntries(r.shares.map((s) => [s.participantId, s]));
+    assert.equal(by.a.totalCents, lockA.totalCents); // el congelado no recibe nada más
+    if (unclaimedPolicy === 'organizer') assert.equal(by.c.totalCents, 0);
+    else assert.ok(by.c.subtotalCents > 0); // el postre se reparte solo entre los que no congelaron
+  }
+});
+
+test('propina: la de los congelados + la del resto = propina total', () => {
+  const { items, claims, participants, lockA } = mixed();
+  const r = closeShares({ items, claims, participants, tipPercent: 15, mode: 'items', unclaimedPolicy: 'split_equally' });
+  const bill = 30001 + 8900 + 7703;
+  const tipTotal = Math.round(bill * 0.15);
+  const lockedTip = r.shares.filter((s) => s.locked).reduce((a, s) => a + s.tipCents, 0);
+  const restTip = r.shares.filter((s) => !s.locked).reduce((a, s) => a + s.tipCents, 0);
+  assert.equal(lockedTip, lockA.tipCents);
+  assert.equal(lockedTip + restTip, tipTotal);
+});
+
+test('cerrar parejo con un congelado: el resto se reparte parejo entre los demás', () => {
+  const { items, claims, participants, lockA } = mixed();
+  const r = closeShares({ items, claims, participants, tipPercent: 15, mode: 'equal', unclaimedPolicy: 'split_equally' });
+  assert.equal(sumTotals(r.shares), r.totalCents);
+  const unlocked = r.shares.filter((s) => !s.locked).map((s) => s.totalCents);
+  assert.ok(Math.max(...unlocked) - Math.min(...unlocked) <= 1);
+  assert.equal(r.shares.find((s) => s.locked)!.totalCents, lockA.totalCents);
 });

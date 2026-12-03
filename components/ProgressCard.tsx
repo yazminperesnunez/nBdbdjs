@@ -7,6 +7,7 @@ export default function ProgressCard({ vaquita, items, participants }: { vaquita
   if (vaquita.status === 'selecting') {
     const bill = items.reduce((a, i) => a + i.line_total_cents, 0);
     const total = bill + Math.round((bill * Number(vaquita.tip_percent)) / 100);
+    const paidEarly = participants.filter((p) => p.locked_at && p.status === 'paid').reduce((a, p) => a + (p.amount_cents ?? 0), 0);
     return (
       <div className="card">
         <div className="row between">
@@ -17,6 +18,11 @@ export default function ProgressCard({ vaquita, items, participants }: { vaquita
         <p className="small muted" style={{ margin: 0 }}>
           {Number(vaquita.tip_percent) > 0 ? `Incluye ${Number(vaquita.tip_percent)}% de propina. ` : ''}Cada quien está marcando lo que pidió…
         </p>
+        {paidEarly > 0 && (
+          <p className="small" style={{ margin: '6px 0 0', color: 'var(--brand)', fontWeight: 600 }}>
+            Ya se pagaron {formatCents(paidEarly)} de quienes terminaron antes
+          </p>
+        )}
       </div>
     );
   }
