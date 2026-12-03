@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { adminKey, meKey, post, store } from '@/lib/client';
+import { adminKey, meKey, post, seriesAdminKey, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { splitEqually } from '@/lib/split';
 
@@ -14,6 +14,8 @@ export default function Renta() {
   const [roomies, setRoomies] = useState<string[]>(['']);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recurring, setRecurring] = useState(true);
+  const [day, setDay] = useState(1);
 
   const totalCents = parsePesosToCents(total) ?? 0;
   const names = roomies.map((r) => r.trim()).filter(Boolean);
@@ -23,12 +25,13 @@ export default function Renta() {
     setError(null);
     setSaving(true);
     try {
-      const r = await post<{ id: string; adminToken: string; participantId: string }>('/api/vaquitas', {
+      const r = await post<{ id: string; adminToken: string; participantId: string; seriesId: string | null }>('/api/vaquitas', {
         kind: 'renta', title, organizerName: name,
-        rent: { totalCents, roommates: names.map((n) => ({ name: n })) },
+        rent: { totalCents, roommates: names.map((n) => ({ name: n })), recurring: recurring ? { dayOfMonth: day } : undefined },
       });
       store.set(adminKey(r.id), r.adminToken);
       store.set(meKey(r.id), r.participantId);
+      if (r.seriesId) store.set(seriesAdminKey(r.seriesId), r.adminToken);
       router.push(`/v/${r.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -68,6 +71,26 @@ export default function Renta() {
           </div>
         ))}
         <button className="btn ghost" onClick={() => setRoomies((rs) => [...rs, ''])}>+ Agregar roomie</button>
+      </div>
+
+      <div className="card stack">
+        <label className="row" style={{ gap: 12, margin: 0, fontWeight: 600 }}>
+          <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} style={{ width: 22, minHeight: 22 }} />
+          🔁 Que se cobre sola cada mes
+        </label>
+        {recurring && (
+          <>
+            <div className="row">
+              <span className="grow">Día de cobro</span>
+              <select aria-label="Día de cobro" value={day} onChange={(e) => setDay(Number(e.target.value))} style={{ width: 110 }}>
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>día {d}</option>)}
+              </select>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Cada mes se crea el cobro y, a quien lo acepte al pagar, le llega el cobro CoDi a su app del banco ese día. Nadie tiene que acordarse.
+            </p>
+          </>
+        )}
       </div>
 
       {shares.length > 0 && (

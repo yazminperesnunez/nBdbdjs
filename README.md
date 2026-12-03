@@ -46,6 +46,17 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 
 **Migración:** `supabase/migrations/20261202_opcion_a.sql` (idempotente). Aplícala en Supabase → SQL Editor **antes** de desplegar este código. `supabase/schema.sql` ya incluye todo para proyectos nuevos.
 
+## Para la gente, no para la empresa
+
+| Función | Qué hace |
+|---|---|
+| **Comprobante con clave de rastreo** | Cada pago tiene su comprobante: monto, fecha, clave de rastreo SPEI y referencia. Se puede copiar, compartir por WhatsApp y verificar en el [CEP de Banxico](https://www.banxico.org.mx/cep/). Se acabó el "¿sí me pagaste?". |
+| **Renta que se cobra sola** | Al crear la renta eliges el día de cobro. Cada mes se crea el cobro del mes con los mismos roomies y montos, y a quien aceptó "cóbrame automático" le llega el Mensaje de Cobro CoDi a su app del banco: solo lo aprueba. Lo puede apagar cuando quiera. |
+
+- Cron diario de Vercel (`vercel.json`) → `GET /api/cron/rent`, protegido con `CRON_SECRET`.
+- Botón **"Cobrar el siguiente mes ahora"** para el organizador (y para grabar el demo sin esperar al día 1).
+- Migración: `supabase/migrations/20261203_renta_recurrente.sql`.
+
 ## Ponerlo a correr (15 minutos)
 
 ### 1. Requisitos

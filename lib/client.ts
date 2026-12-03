@@ -35,6 +35,9 @@ export const store = {
 
 export const adminKey = (id: string) => `vaquita:${id}:admin`;
 export const meKey = (id: string) => `vaquita:${id}:me`;
+// Renta mensual: el organizador y cada roomie se reconocen en todos los meses de la misma serie.
+export const seriesAdminKey = (seriesId: string) => `vaquita:serie:${seriesId}:admin`;
+export const seriesNameKey = (seriesId: string) => `vaquita:serie:${seriesId}:nombre`;
 
 /** Reduce la foto en el teléfono antes de subirla (más rápido y barato de leer). */
 export async function downscaleImage(file: File, maxSide = 1600): Promise<{ base64: string; mediaType: string }> {

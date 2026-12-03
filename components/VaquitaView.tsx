@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { browserDb } from '@/lib/supabase-browser';
-import { adminKey, meKey, post, store } from '@/lib/client';
+import { adminKey, meKey, post, seriesAdminKey, seriesNameKey, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import { computeLockShare, splitBill } from '@/lib/split';
 import { newlyPaid, playCoin, unlockAudio, vibrate } from '@/lib/notify';
@@ -15,6 +15,7 @@ import ShareCard from './ShareCard';
 import BankAccountPanel from './BankAccountPanel';
 import CompleteCard from './CompleteCard';
 import ComprobanteCard from './ComprobanteCard';
+import { RentAdminCard, RentRoommateInfo } from './RentCard';
 
 interface Data { vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[] }
 
@@ -25,6 +26,7 @@ export default function VaquitaView({ id }: { id: string }) {
   const [admin, setAdmin] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Array<{ key: string; text: string }>>([]);
   const prevParticipants = useRef<Participant[] | null>(null);
+  const [monthlyDay, setMonthlyDay] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const sb = browserDb();
@@ -35,6 +37,18 @@ export default function VaquitaView({ id }: { id: string }) {
       sb.from('claims').select('*').eq('vaquita_id', id),
     ]);
     if (!v.data) { setNotFound(true); return; }
+    // Renta mensual: el organizador entra a cualquier mes con su mismo token, y cada roomie
+    // queda reconocido por su nombre en los meses siguientes.
+    const series = (v.data as Vaquita).series_id;
+    if (series) {
+      const seriesAdmin = store.get(seriesAdminKey(series));
+      if (seriesAdmin && !store.get(adminKey(id))) { store.set(adminKey(id), seriesAdmin); setAdmin(seriesAdmin); }
+      const myName = store.get(seriesNameKey(series));
+      if (myName && !store.get(meKey(id))) {
+        const match = ((p.data ?? []) as Participant[]).find((x) => x.name === myName && !x.is_organizer);
+        if (match) { store.set(meKey(id), match.id); setMe(match.id); }
+      }
+    }
     setData({
       vaquita: v.data as Vaquita,
       items: (i.data ?? []) as Item[],
@@ -60,6 +74,19 @@ export default function VaquitaView({ id }: { id: string }) {
     return () => { clearInterval(timer); sb.removeChannel(channel); };
   }, [id, load]);
 
+  // Día de cobro de la renta mensual (para ofrecer "cóbrame automático" al pagar).
+  const seriesId = data?.vaquita.series_id ?? null;
+  const firstParticipant = data?.participants.find((p) => !p.is_organizer)?.id ?? null;
+  useEffect(() => {
+    if (!seriesId) return;
+    const pid = me ?? firstParticipant;
+    if (!pid) return;
+    fetch(`/api/vaquitas/${id}/rent?participantId=${encodeURIComponent(pid)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { dayOfMonth?: number; active?: boolean } | null) => setMonthlyDay(j?.active ? j.dayOfMonth ?? null : null))
+      .catch(() => setMonthlyDay(null));
+  }, [id, seriesId, me, firstParticipant]);
+
   // Avisos en vivo para el organizador: "💸 Ana te pagó $412" (solo cambios, nunca en la primera carga).
   useEffect(() => {
     if (!data) return;
@@ -80,7 +107,12 @@ export default function VaquitaView({ id }: { id: string }) {
     return () => window.removeEventListener('pointerdown', onFirstTouch);
   }, []);
 
-  const chooseMe = (participantId: string) => { store.set(meKey(id), participantId); setMe(participantId); };
+  const chooseMe = (participantId: string) => {
+    store.set(meKey(id), participantId); setMe(participantId);
+    const series = data?.vaquita.series_id;
+    const name = data?.participants.find((p) => p.id === participantId)?.name;
+    if (series && name) store.set(seriesNameKey(series), name);
+  };
 
   if (notFound) {
     return <main className="center"><h1>No encontramos esta vaquita</h1><Link href="/" className="btn">Ir al inicio</Link></main>;
@@ -115,7 +147,10 @@ export default function VaquitaView({ id }: { id: string }) {
       {vaquita.status === 'collecting' && (
         <>
           {!mine && !isAdmin && <WhoAreYou participants={participants} onChoose={chooseMe} />}
-          {mine && !mine.is_organizer && mine.status !== 'paid' && <PayPanel vaquitaId={id} participant={mine} />}
+          {mine && !mine.is_organizer && mine.status !== 'paid' && (
+            <PayPanel vaquitaId={id} participant={mine} monthlyDay={vaquita.series_id ? monthlyDay : null} />
+          )}
+          {mine && !mine.is_organizer && vaquita.series_id && <RentRoommateInfo vaquitaId={id} participantId={mine.id} />}
           {mine && !mine.is_organizer && mine.status === 'paid' && (
             <>
               <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
@@ -124,6 +159,8 @@ export default function VaquitaView({ id }: { id: string }) {
           )}
         </>
       )}
+
+      {isAdmin && vaquita.series_id && <RentAdminCard vaquitaId={id} adminToken={admin!} currentId={id} />}
 
       {isAdmin && vaquita.status !== 'complete' && (
         <>

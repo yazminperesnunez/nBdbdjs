@@ -1,9 +1,8 @@
 import { db } from '@/lib/supabase-server';
-import { env } from '@/lib/env';
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { numRef } from '@/lib/ids';
-import { pey, PeyError } from '@/lib/pey';
-import { getParticipant, getSecrets, getVaquita } from '@/lib/vaquitas';
+import { createCodiCharge } from '@/lib/charges';
+import { saveAutoConsent } from '@/lib/rent';
+import { getParticipant, getVaquita } from '@/lib/vaquitas';
 
 export const runtime = 'nodejs';
 
@@ -14,13 +13,13 @@ interface PayBody {
   method?: 'pn' | 'qr';
   phone?: string;
   resend?: boolean;
+  autoMonthly?: boolean; // renta: "cóbrame automático cada mes a este número"
 }
 
 /**
  * Genera el cobro CoDi de un participante.
  *  - pn: notificación push a su app bancaria (lo más cómodo desde el mismo celular).
  *  - qr: QR CoDi para escanear desde otro dispositivo o desde la galería en la app del banco.
- * El dinero cae directo en la cuenta CLABE del organizador (bankAccountId): la app no custodia fondos.
  */
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
@@ -47,59 +46,14 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
     if (recent && recent.length > 0) throw new HttpError(429, 'Ya te enviamos el cobro. Revisa la app de tu banco.');
   }
 
-  const concept = `Vaquita ${vaquita.title}`.slice(0, 40);
-  const ref = numRef();
-  const expiration = Math.max(360, env.peyChargeExpiration);
+  const result = await createCodiCharge({
+    vaquitaId: id, vaquitaTitle: vaquita.title, participantId: participant.id, amountCents, method, phone,
+  });
 
-  // Modo demo: no llama a pey; el botón "Simular pago" confirma.
-  if (env.demoMode) {
-    const { data: charge, error } = await db().from('charges').insert({
-      participant_id: participant.id, vaquita_id: id, kind: 'demo', amount_cents: amountCents, num_ref: ref,
-      phone_last4: method === 'pn' ? phone.slice(-4) : null,
-    }).select().single();
-    if (error) throw error;
-    await db().from('participants').update({ status: 'charging' }).eq('id', participant.id);
-    return json({ demo: true, chargeId: charge.id, method });
+  // Renta mensual: si la persona aceptó, guardamos su número para mandarle el cobro CoDi solo cada mes.
+  if (body.autoMonthly && method === 'pn' && vaquita.series_id) {
+    await saveAutoConsent(vaquita.series_id, participant.name, phone);
   }
 
-  const secrets = await getSecrets(id);
-  const bankAccountId = secrets.bank_account_id ?? env.peyDefaultBankAccountId;
-  if (!bankAccountId) throw new HttpError(400, 'El organizador todavía no tiene una cuenta para recibir.');
-
-  const { data: charge, error } = await db().from('charges').insert({
-    participant_id: participant.id, vaquita_id: id, kind: method, amount_cents: amountCents, num_ref: ref,
-    phone_last4: method === 'pn' ? phone.slice(-4) : null,
-    expires_at: new Date(Date.now() + expiration * 1000).toISOString(),
-  }).select().single();
-  if (error) throw error;
-
-  const metadata = { participantId: participant.id, vaquitaId: id, chargeId: charge.id };
-  const amount = amountCents / 100;
-
-  try {
-    if (method === 'pn') {
-      const r = await pey().createPushNotification({
-        amount, phoneNumber: phone, concept, numRef: ref, bankAccountId, expiration, metadata,
-      });
-      await db().from('charges').update({ pey_id: r.transactionId }).eq('id', charge.id);
-      await db().from('participants').update({ status: 'charging' }).eq('id', participant.id);
-      return json({ method, chargeId: charge.id, expiresInSec: expiration });
-    }
-
-    const r = await pey().createQr({
-      amount, concept, numRef: ref, bankAccountId, expiration, generateImage: true, metadata,
-    });
-    await db().from('charges').update({ pey_id: r.id, qr_string: r.qrString }).eq('id', charge.id);
-    await db().from('participants').update({ status: 'charging' }).eq('id', participant.id);
-    return json({ method, chargeId: charge.id, qrImage: r.qrImage, qrString: r.qrString, expiresInSec: expiration });
-  } catch (e) {
-    // Error de validación de pey: el cobro no existe. Error de red/timeout: no sabemos → 'unknown' y se concilia.
-    const status = e instanceof PeyError && e.status < 500 ? 'failed' : 'unknown';
-    await db().from('charges').update({
-      status,
-      error_type: e instanceof PeyError ? e.type : 'NETWORK',
-      request_id: e instanceof PeyError ? e.requestId : null,
-    }).eq('id', charge.id);
-    throw e;
-  }
+  return json({ ...result, autoMonthly: Boolean(body.autoMonthly && method === 'pn' && vaquita.series_id) });
 });

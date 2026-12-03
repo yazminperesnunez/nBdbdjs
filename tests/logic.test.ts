@@ -11,6 +11,7 @@ import { parseReceiptText } from '../lib/ocr-parse.ts';
 import { isPhoneNotCodi } from '../lib/pey-errors.ts';
 import { newlyPaid } from '../lib/notify.ts';
 import { buildComprobante, comprobanteText } from '../lib/comprobante.ts';
+import { isDue, mxDate, monthLabel, nextChargeLabel, nextPeriod, periodOf } from '../lib/rent-dates.ts';
 
 test('pey: teléfono sin CoDi se detecta por tipo + mensaje', () => {
   assert.equal(isPhoneNotCodi({ type: 'CREATE_CODI_PN_ERROR', message: 'El teléfono no está registrado en Banxico.' }), true);
@@ -332,4 +333,22 @@ test('comprobante: toma la clave de rastreo y la cuenta de origen de la transacc
     numRef: null, participantName: 'A', organizerName: 'B', vaquita: { title: 'T', kind: 'cuenta' }, receiverAccountLast4: null });
   assert.equal(demo.isTest, true);
   assert.equal(demo.trackingKey, null);
+});
+
+test('renta mensual: fechas en hora de CDMX, cambio de año y cuándo toca cobrar', () => {
+  // 1 de enero 03:00 UTC = 31 de diciembre 21:00 en CDMX
+  const nye = new Date('2027-01-01T03:00:00Z');
+  assert.deepEqual(mxDate(nye), { year: 2026, month: 12, day: 31 });
+  assert.equal(periodOf(nye), '2026-12');
+  assert.equal(nextPeriod('2026-12'), '2027-01');
+  assert.equal(monthLabel('2027-01'), 'enero 2027');
+
+  const jan5 = new Date('2027-01-05T18:00:00Z');
+  assert.equal(isDue(1, '2026-12', jan5), true);   // ya pasó el día 1 y enero no se ha cobrado
+  assert.equal(isDue(1, '2027-01', jan5), false);  // enero ya se cobró
+  assert.equal(isDue(10, '2026-12', jan5), false); // todavía no llega el día 10
+  assert.equal(isDue(1, null, jan5), true);
+
+  assert.equal(nextChargeLabel(1, '2027-01', jan5), 'el 1 de febrero');
+  assert.equal(nextChargeLabel(10, '2026-12', jan5), 'el 10 de enero');
 });

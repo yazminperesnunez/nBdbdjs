@@ -17,6 +17,8 @@ export const env = {
   /** Cuenta CLABE por defecto (p. ej. la de prueba de pey) si el organizador no registró la suya. */
   get peyDefaultBankAccountId() { return process.env.PEY_DEFAULT_BANK_ACCOUNT_ID || undefined; },
   get peyChargeExpiration() { return Number(process.env.PEY_CHARGE_EXPIRATION ?? 900); },
+  /** Vercel Cron manda "Authorization: Bearer <CRON_SECRET>" a /api/cron/rent. */
+  get cronSecret() { return process.env.CRON_SECRET || undefined; },
   get anthropicKey() { return process.env.ANTHROPIC_API_KEY || undefined; },
   get anthropicModel() { return process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-5-5'; },
 };

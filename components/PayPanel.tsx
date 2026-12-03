@@ -11,13 +11,18 @@ interface PayResponse { demo?: boolean; method: 'pn' | 'qr'; qrImage?: string | 
 
 const PHONE_KEY = 'vaquita:phone';
 
-export default function PayPanel({ vaquitaId, participant }: { vaquitaId: string; participant: Participant }) {
+export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
+  vaquitaId: string; participant: Participant;
+  monthlyDay?: number | null; // renta que se cobra sola: ofrece "cóbrame automático cada mes"
+}) {
   const [phone, setPhone] = useState('');
   const [step, setStep] = useState<Step>('idle');
   const [qrSrc, setQrSrc] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
+  const [autoMonthly, setAutoMonthly] = useState(false);
+  const [autoSaved, setAutoSaved] = useState(false);
   const amount = formatCents(participant.amount_cents ?? 0);
 
   useEffect(() => { setPhone(store.get(PHONE_KEY) ?? ''); }, []);
@@ -26,7 +31,10 @@ export default function PayPanel({ vaquitaId, participant }: { vaquitaId: string
     setBusy(true); setError(null); setChecked(false);
     try {
       if (method === 'pn') store.set(PHONE_KEY, phone);
-      const r = await post<PayResponse>(`/api/vaquitas/${vaquitaId}/pay`, { participantId: participant.id, method, phone, resend });
+      const r = await post<PayResponse & { autoMonthly?: boolean }>(`/api/vaquitas/${vaquitaId}/pay`, {
+        participantId: participant.id, method, phone, resend, autoMonthly: Boolean(monthlyDay && autoMonthly),
+      });
+      if (r.autoMonthly) setAutoSaved(true);
       if (r.demo) { setStep('demo'); return; }
       if (method === 'qr') {
         // pey puede regresar la imagen; si no, codificamos qrString tal cual (corrección M, borde 4).
@@ -72,6 +80,12 @@ export default function PayPanel({ vaquitaId, participant }: { vaquitaId: string
             <input id="phone" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678"
               value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
           </div>
+          {monthlyDay ? (
+            <label className="row small" style={{ gap: 10, margin: 0, fontWeight: 500, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={autoMonthly} onChange={(e) => setAutoMonthly(e.target.checked)} style={{ width: 22, minHeight: 22, marginTop: 2 }} />
+              <span>Cóbrame automático el día {monthlyDay} de cada mes a este número. Solo me llega el cobro CoDi y yo lo apruebo; lo puedo apagar cuando quiera.</span>
+            </label>
+          ) : null}
           <button className="btn" disabled={busy || phone.length !== 10} onClick={() => pay('pn')}>
             {busy ? 'Enviando…' : `Pagar ${amount} con CoDi`}
           </button>
@@ -83,6 +97,7 @@ export default function PayPanel({ vaquitaId, participant }: { vaquitaId: string
       {step === 'sent' && (
         <>
           <p className="success center">📲 Revisa la app de tu banco y aprueba el cobro CoDi de {amount}.</p>
+          {autoSaved && <p className="small center" style={{ color: 'var(--brand)', margin: 0 }}>🔁 Listo: los siguientes meses te llegará solo el día {monthlyDay}.</p>}
           <p className="small muted center">Esta pantalla se actualiza sola cuando se confirme.</p>
           <button className="btn secondary" disabled={busy} onClick={check}>Ya lo aprobé</button>
           {checked && <p className="small muted center">Todavía no vemos tu pago. Espera unos segundos e intenta de nuevo.</p>}

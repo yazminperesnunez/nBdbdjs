@@ -2,6 +2,7 @@ import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json, readJson } from '@/lib/http';
 import { adminToken, shortId } from '@/lib/ids';
 import { splitEqually } from '@/lib/split';
+import { createRentSchedule } from '@/lib/rent';
 import type { ReceiptItem } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -16,6 +17,7 @@ interface CreateBody {
   rent?: {                                      // renta
     totalCents: number;
     roommates: Array<{ name: string; amountCents?: number }>; // sin amountCents = parejo
+    recurring?: { dayOfMonth: number };          // "cobrar automático cada mes"
   };
 }
 
@@ -53,6 +55,9 @@ export const POST = handle(async (req: Request) => {
   if (roommates.length === 0) throw new HttpError(400, 'Agrega al menos a un roomie.');
 
   const people = [{ name: organizerName, is_organizer: true, amountCents: undefined as number | undefined }, ...roommates.map((r) => ({ name: r.name, is_organizer: false, amountCents: r.amountCents }))];
+  // Cada mes se reconoce a cada roomie por su nombre: no puede haber dos iguales.
+  const lower = people.map((p) => p.name.toLowerCase());
+  if (new Set(lower).size !== lower.length) throw new HttpError(400, 'Usa un nombre distinto para cada roomie (por ejemplo "Ana P." y "Ana G.").');
   let amounts: number[];
   if (people.every((p) => p.amountCents === undefined)) {
     amounts = splitEqually(rent.totalCents, people.map((_, i) => String(i))).map((s) => s.totalCents);
@@ -76,7 +81,14 @@ export const POST = handle(async (req: Request) => {
     paid_at: p.is_organizer || amounts[i] === 0 ? now : null,
   })));
   const organizer = inserted.find((p) => p.is_organizer)!;
-  return json({ id, adminToken: token, participantId: organizer.id });
+
+  let seriesId: string | null = null;
+  if (rent.recurring) {
+    const day = Number(rent.recurring.dayOfMonth);
+    if (!Number.isInteger(day) || day < 1 || day > 28) throw new HttpError(400, 'Elige un día de cobro entre el 1 y el 28.');
+    seriesId = await createRentSchedule(id, day, people.map((p, i) => ({ name: p.name, isOrganizer: p.is_organizer, amountCents: amounts[i] })));
+  }
+  return json({ id, adminToken: token, participantId: organizer.id, seriesId });
 });
 
 async function insert(table: string, rows: object | object[]) {

@@ -15,6 +15,8 @@ export interface Vaquita {
   created_at: string;
   closed_at: string | null;
   completed_at: string | null;
+  series_id: string | null;  // renta que se cobra sola: agrupa los meses
+  period: string | null;     // 'YYYY-MM' del mes de esa renta
 }
 
 export interface Item {
