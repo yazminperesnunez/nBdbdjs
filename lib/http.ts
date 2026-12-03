@@ -1,5 +1,6 @@
 import 'server-only';
 import { PeyError } from './pey/client';
+import { isPhoneNotCodi } from './pey-errors';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -21,6 +22,9 @@ export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response
       if (e instanceof PeyError) {
         // requestId es lo que pide soporte de pey: siempre al log, nunca la API key.
         console.error('pey error', { type: e.type, status: e.status, requestId: e.requestId, message: e.message });
+        if (isPhoneNotCodi(e)) {
+          return json({ error: 'Tu número no tiene CoDi activado.', type: 'PHONE_NOT_CODI' }, 400);
+        }
         return json({ error: peyMessage(e.type), type: e.type }, e.status >= 500 ? 502 : 400);
       }
       console.error(e);

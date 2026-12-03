@@ -1,14 +1,25 @@
 'use client';
 
-/** POST JSON a nuestra API. Lanza Error con el mensaje en español que devuelve el servidor. */
+/** Error de nuestra API: mensaje en español + `type` opcional para decidir qué mostrar (p. ej. PHONE_NOT_CODI). */
+export class ApiError extends Error {
+  readonly type: string | null;
+  readonly status: number;
+  constructor(message: string, type: string | null, status: number) {
+    super(message);
+    this.type = type;
+    this.status = status;
+  }
+}
+
+/** POST JSON a nuestra API. Lanza ApiError con el mensaje en español que devuelve el servidor. */
 export async function post<T = unknown>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Algo salió mal.');
+  const data = (await res.json().catch(() => ({}))) as { error?: string; type?: string };
+  if (!res.ok) throw new ApiError(data.error ?? 'Algo salió mal.', data.type ?? null, res.status);
   return data as T;
 }
 

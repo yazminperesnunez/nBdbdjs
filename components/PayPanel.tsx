@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { post, store } from '@/lib/client';
+import { ApiError, post, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import type { Participant } from '@/lib/types';
 
-type Step = 'idle' | 'sent' | 'qr' | 'demo';
+type Step = 'idle' | 'sent' | 'qr' | 'demo' | 'nocodi';
 interface PayResponse { demo?: boolean; method: 'pn' | 'qr'; qrImage?: string | null; qrString?: string }
 
 const PHONE_KEY = 'vaquita:phone';
@@ -37,7 +37,11 @@ export default function PayPanel({ vaquitaId, participant }: { vaquitaId: string
       } else {
         setStep('sent');
       }
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    } catch (e) {
+      // El número no tiene CoDi: no es un error "raro", es un paso más. Ofrecemos QR o activarlo.
+      if (e instanceof ApiError && e.type === 'PHONE_NOT_CODI') { setStep('nocodi'); return; }
+      setError((e as Error).message);
+    } finally { setBusy(false); }
   }
 
   async function check() {
@@ -97,6 +101,19 @@ export default function PayPanel({ vaquitaId, participant }: { vaquitaId: string
           <a className="btn secondary" href={qrSrc} download="cobro-codi.png">Guardar imagen</a>
           <button className="btn ghost" disabled={busy} onClick={check}>Ya pagué</button>
           {checked && <p className="small muted center">Todavía no vemos tu pago.</p>}
+        </>
+      )}
+
+      {step === 'nocodi' && (
+        <>
+          <p className="notice center">
+            Tu número no tiene CoDi activado en tu app del banco. Puedes activarlo en 1 minuto (busca &quot;CoDi&quot; en tu app) o pagar ahora con QR.
+          </p>
+          <button className="btn" disabled={busy} onClick={() => pay('qr')}>Pagar con QR</button>
+          <button className="btn secondary" disabled={busy} onClick={() => pay('pn', true)}>
+            {busy ? 'Reintentando…' : 'Ya lo activé, reintentar'}
+          </button>
+          <button className="btn ghost" disabled={busy} onClick={() => setStep('idle')}>Usar otro número</button>
         </>
       )}
 

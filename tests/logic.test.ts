@@ -8,6 +8,13 @@ import { parsePesosToCents } from '../lib/money.ts';
 import { InvalidWebhookError, verifyPeyWebhook } from '../lib/pey/webhook.ts';
 import { parseReceiptJson } from '../lib/receipt-parse.ts';
 import { parseReceiptText } from '../lib/ocr-parse.ts';
+import { isPhoneNotCodi } from '../lib/pey-errors.ts';
+
+test('pey: teléfono sin CoDi se detecta por tipo + mensaje', () => {
+  assert.equal(isPhoneNotCodi({ type: 'CREATE_CODI_PN_ERROR', message: 'El teléfono no está registrado en Banxico.' }), true);
+  assert.equal(isPhoneNotCodi({ type: 'CREATE_CODI_PN_ERROR', message: 'Servicio no disponible' }), false);
+  assert.equal(isPhoneNotCodi({ type: 'INVALID_PARAMETER', message: 'no está registrado' }), false);
+});
 
 test('OCR local: ticket típico con basura, IVA, total y errores de OCR', () => {
   const text = `TAQUERIA EL GUERO
