@@ -11,6 +11,7 @@ interface CreateBody {
   title?: string;
   organizerName: string;
   tipPercent?: number;
+  organizerPays?: 'before' | 'after';           // cuenta: paga antes con su tarjeta, o espera a juntar todo
   items?: ReceiptItem[];                        // cuenta
   rent?: {                                      // renta
     totalCents: number;
@@ -34,7 +35,8 @@ export const POST = handle(async (req: Request) => {
     if (items.length === 0) throw new HttpError(400, 'Agrega al menos un platillo.');
     const tip = Math.min(100, Math.max(0, Number(body.tipPercent ?? 10)));
 
-    await insert('vaquitas', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip });
+    const organizerPays = body.organizerPays === 'after' ? 'after' : 'before';
+    await insert('vaquitas', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip, organizer_pays: organizerPays });
     await insert('vaquita_secrets', { vaquita_id: id, admin_token: token });
     await insert('items', items.map((i, position) => ({
       vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),

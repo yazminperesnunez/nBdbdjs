@@ -79,6 +79,15 @@ drop trigger if exists vaquitas_guard_tip on vaquitas;
 create trigger vaquitas_guard_tip before update of tip_percent on vaquitas
   for each row execute function guard_tip_after_lock();
 
+-- ───────────────── 4. Organizador paga antes o después ─────────────────
+alter table vaquitas add column if not exists organizer_pays text not null default 'before';
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'vaquitas_organizer_pays_check') then
+    alter table vaquitas add constraint vaquitas_organizer_pays_check check (organizer_pays in ('before', 'after'));
+  end if;
+end $$;
+
 -- record_payment: ya se puede pagar en 'selecting' (quien congeló), pero la vaquita
 -- solo se completa en 'collecting', cuando ya no queda nadie sin pagar. Misma firma.
 create or replace function record_payment(

@@ -71,13 +71,19 @@ export default function VaquitaView({ id }: { id: string }) {
       <p className="small muted" style={{ margin: 0 }}>{vaquita.kind === 'renta' ? '🏠 Renta' : '🧾 Cuenta'} · organiza {vaquita.organizer_name}</p>
       <h1>{vaquita.title}</h1>
 
-      <ProgressCard vaquita={vaquita} items={items} participants={participants} />
+      <ProgressCard vaquita={vaquita} items={items} participants={participants} isAdmin={isAdmin} />
 
       {vaquita.status === 'complete' && (
         <div className="card center">
           <div className="confetti" aria-hidden>🎉</div>
           <h2>¡Vaquita completa!</h2>
-          <p className="muted">Todos pagaron su parte. {isAdmin ? 'El dinero ya está en tu cuenta.' : 'Gracias por pagar a tiempo.'}</p>
+          {isAdmin && vaquita.organizer_pays === 'after' ? (
+            <p className="success" style={{ fontSize: '1.25rem' }}>
+              ✅ Ya juntaste {formatCents(participants.filter((p) => !p.is_organizer).reduce((a, p) => a + (p.amount_cents ?? 0), 0))}. Ya puedes pagar con tu tarjeta
+            </p>
+          ) : (
+            <p className="muted">Todos pagaron su parte. {isAdmin ? 'El dinero ya está en tu cuenta.' : 'Gracias por pagar a tiempo.'}</p>
+          )}
         </div>
       )}
 

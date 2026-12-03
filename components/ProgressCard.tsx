@@ -3,7 +3,8 @@
 import { formatCents } from '@/lib/money';
 import type { Item, Participant, Vaquita } from '@/lib/types';
 
-export default function ProgressCard({ vaquita, items, participants }: { vaquita: Vaquita; items: Item[]; participants: Participant[] }) {
+export default function ProgressCard({ vaquita, items, participants, isAdmin = false }: { vaquita: Vaquita; items: Item[]; participants: Participant[]; isAdmin?: boolean }) {
+  const collectingToPay = isAdmin && vaquita.organizer_pays === 'after';
   if (vaquita.status === 'selecting') {
     const bill = items.reduce((a, i) => a + i.line_total_cents, 0);
     const total = bill + Math.round((bill * Number(vaquita.tip_percent)) / 100);
@@ -41,7 +42,7 @@ export default function ProgressCard({ vaquita, items, participants }: { vaquita
         <div style={{ width: `${pct}%` }} />
       </div>
       <div className="row between small muted">
-        <span>{formatCents(collected)} de {formatCents(total)}</span>
+        <span>{collectingToPay ? 'Juntado para pagar: ' : ''}{formatCents(collected)} de {formatCents(total)}</span>
         <span>{pct}%</span>
       </div>
       {pendingNames.length > 0 && <p className="small muted" style={{ margin: '8px 0 0' }}>Falta: {pendingNames.join(', ')}</p>}

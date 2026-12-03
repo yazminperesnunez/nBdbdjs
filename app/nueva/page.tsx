@@ -19,6 +19,7 @@ export default function NuevaCuenta() {
   const [title, setTitle] = useState('');
   const [name, setName] = useState('');
   const [tip, setTip] = useState(10);
+  const [organizerPays, setOrganizerPays] = useState<'before' | 'after'>('before');
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +84,7 @@ export default function NuevaCuenta() {
     setSaving(true);
     try {
       const r = await post<{ id: string; adminToken: string; participantId: string }>('/api/vaquitas', {
-        kind: 'cuenta', title, organizerName: name, tipPercent: tip, items,
+        kind: 'cuenta', title, organizerName: name, tipPercent: tip, organizerPays, items,
       });
       store.set(adminKey(r.id), r.adminToken);
       store.set(meKey(r.id), r.participantId);
@@ -155,6 +156,17 @@ export default function NuevaCuenta() {
           </div>
 
           <div className="card stack">
+            <div>
+              <label>¿Cuándo pagas la cuenta?</label>
+              <div className="stack" role="radiogroup" aria-label="Cuándo pagas la cuenta">
+                <button className="chip" style={{ textAlign: 'left' }} aria-pressed={organizerPays === 'before'} onClick={() => setOrganizerPays('before')}>
+                  💳 Ya pagué / voy a pagar con mi tarjeta y cobro después
+                </button>
+                <button className="chip" style={{ textAlign: 'left' }} aria-pressed={organizerPays === 'after'} onClick={() => setOrganizerPays('after')}>
+                  ⏳ Espero a que todos paguen y luego pago
+                </button>
+              </div>
+            </div>
             <div>
               <label>Propina (voluntaria)</label>
               <div className="chips">

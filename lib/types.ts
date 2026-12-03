@@ -11,6 +11,7 @@ export interface Vaquita {
   status: VaquitaStatus;
   tip_percent: number;
   total_cents: number;
+  organizer_pays: 'before' | 'after'; // ¿el organizador paga la cuenta antes (y cobra después) o espera a juntar todo?
   created_at: string;
   closed_at: string | null;
 }

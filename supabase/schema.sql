@@ -14,6 +14,8 @@ create table if not exists vaquitas (
                   check (status in ('selecting', 'collecting', 'complete')),
   tip_percent     numeric(5,2) not null default 0 check (tip_percent between 0 and 100),
   total_cents     integer not null default 0,              -- se congela al cerrar
+  organizer_pays  text not null default 'before'           -- 'before': paga con su tarjeta y cobra después; 'after': espera a juntar todo
+                  constraint vaquitas_organizer_pays_check check (organizer_pays in ('before', 'after')),
   created_at      timestamptz not null default now(),
   closed_at       timestamptz
 );
