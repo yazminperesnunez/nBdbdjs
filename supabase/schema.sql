@@ -17,7 +17,8 @@ create table if not exists vaquitas (
   organizer_pays  text not null default 'before'           -- 'before': paga con su tarjeta y cobra después; 'after': espera a juntar todo
                   constraint vaquitas_organizer_pays_check check (organizer_pays in ('before', 'after')),
   created_at      timestamptz not null default now(),
-  closed_at       timestamptz
+  closed_at       timestamptz,
+  completed_at    timestamptz                              -- cuando pagó el último (para el resumen)
 );
 
 -- Datos privados de la vaquita (nunca se exponen al cliente)
@@ -147,7 +148,7 @@ begin
 
   -- ¿Ya pagaron todos? → vaquita completa (solo después de que el organizador cerró)
   if not exists (select 1 from participants where vaquita_id = v_vaquita and status <> 'paid') then
-    update vaquitas set status = 'complete'
+    update vaquitas set status = 'complete', completed_at = coalesce(completed_at, now())
     where id = v_vaquita and status = 'collecting';
   end if;
 end;

@@ -10,3 +10,16 @@ export function parsePesosToCents(input: string): number | null {
 }
 
 export const centsToPesos = (cents: number) => Math.round(cents) / 100;
+
+const mxnWhole = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
+
+/** "$8,450" si son pesos cerrados, "$8,450.50" si hay centavos. Para textos para compartir. */
+export const formatCentsShort = (cents: number) => (cents % 100 === 0 ? mxnWhole.format(cents / 100) : formatCents(cents));
+
+/** Duración legible: "6 min", "1 h 5 min". Mínimo 1 min. */
+export function formatDuration(ms: number): string {
+  const mins = Math.max(1, Math.round(ms / 60000));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}

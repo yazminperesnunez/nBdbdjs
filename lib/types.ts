@@ -14,6 +14,7 @@ export interface Vaquita {
   organizer_pays: 'before' | 'after'; // ¿el organizador paga la cuenta antes (y cobra después) o espera a juntar todo?
   created_at: string;
   closed_at: string | null;
+  completed_at: string | null;
 }
 
 export interface Item {

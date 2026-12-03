@@ -138,3 +138,6 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
   animation: toast-in .25s ease;
 }
 @keyframes toast-in { from { transform: translateY(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.summary { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; }
+.summary-n { font-size: 1.5rem; font-weight: 750; letter-spacing: -0.02em; }

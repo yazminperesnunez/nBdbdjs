@@ -13,6 +13,7 @@ import ItemPicker from './ItemPicker';
 import PayPanel from './PayPanel';
 import ShareCard from './ShareCard';
 import BankAccountPanel from './BankAccountPanel';
+import CompleteCard from './CompleteCard';
 
 interface Data { vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[] }
 
@@ -101,19 +102,7 @@ export default function VaquitaView({ id }: { id: string }) {
 
       <ProgressCard vaquita={vaquita} items={items} participants={participants} isAdmin={isAdmin} />
 
-      {vaquita.status === 'complete' && (
-        <div className="card center">
-          <div className="confetti" aria-hidden>🎉</div>
-          <h2>¡Vaquita completa!</h2>
-          {isAdmin && vaquita.organizer_pays === 'after' ? (
-            <p className="success" style={{ fontSize: '1.25rem' }}>
-              ✅ Ya juntaste {formatCents(participants.filter((p) => !p.is_organizer).reduce((a, p) => a + (p.amount_cents ?? 0), 0))}. Ya puedes pagar con tu tarjeta
-            </p>
-          ) : (
-            <p className="muted">Todos pagaron su parte. {isAdmin ? 'El dinero ya está en tu cuenta.' : 'Gracias por pagar a tiempo.'}</p>
-          )}
-        </div>
-      )}
+      {vaquita.status === 'complete' && <CompleteCard vaquita={vaquita} participants={participants} isAdmin={isAdmin} />}
 
       {vaquita.status === 'selecting' && (
         <Selecting

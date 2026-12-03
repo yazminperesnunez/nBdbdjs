@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { allocate, splitBill, splitEqually, computeLockShare, lockSnapshot, closeShares, type SplitClaim } from '../lib/split.ts';
 import { isValidClabe, clabeCheckDigit } from '../lib/clabe.ts';
-import { parsePesosToCents } from '../lib/money.ts';
+import { parsePesosToCents, formatCentsShort, formatDuration } from '../lib/money.ts';
 import { InvalidWebhookError, verifyPeyWebhook } from '../lib/pey/webhook.ts';
 import { parseReceiptJson } from '../lib/receipt-parse.ts';
 import { parseReceiptText } from '../lib/ocr-parse.ts';
@@ -304,4 +304,12 @@ test('avisos en vivo: solo cambios a pagado, nunca en la primera carga ni del or
   const prev = [p('ana', 'charging'), p('beto', 'paid'), p('org', 'pending', true)];
   const next = [p('ana', 'paid'), p('beto', 'paid'), p('org', 'paid', true), p('caro', 'paid')];
   assert.deepEqual(newlyPaid(prev, next), [{ id: 'ana', name: 'ANA', amountCents: 4100 }]);
+});
+
+test('resumen final: montos cortos y duración legible', () => {
+  assert.equal(formatCentsShort(845000), '$8,450');
+  assert.equal(formatCentsShort(845050), '$8,450.50');
+  assert.equal(formatDuration(6 * 60_000 + 10_000), '6 min');
+  assert.equal(formatDuration(5_000), '1 min');
+  assert.equal(formatDuration(65 * 60_000), '1 h 5 min');
 });

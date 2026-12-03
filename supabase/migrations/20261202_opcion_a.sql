@@ -88,6 +88,9 @@ begin
   end if;
 end $$;
 
+-- ───────────────── 6. Resumen final ─────────────────
+alter table vaquitas add column if not exists completed_at timestamptz;
+
 -- record_payment: ya se puede pagar en 'selecting' (quien congeló), pero la vaquita
 -- solo se completa en 'collecting', cuando ya no queda nadie sin pagar. Misma firma.
 create or replace function record_payment(
@@ -121,7 +124,7 @@ begin
   where id = p_participant_id;
 
   if not exists (select 1 from participants where vaquita_id = v_vaquita and status <> 'paid') then
-    update vaquitas set status = 'complete'
+    update vaquitas set status = 'complete', completed_at = coalesce(completed_at, now())
     where id = v_vaquita and status = 'collecting';
   end if;
 end;

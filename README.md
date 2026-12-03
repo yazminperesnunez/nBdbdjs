@@ -31,6 +31,21 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 
 ---
 
+## Mejoras de diciembre (Opción A)
+
+| Mejora | Qué hace |
+|---|---|
+| Teléfono sin CoDi | Si pey responde que el número no está registrado en Banxico, la app lo explica y ofrece **Pagar con QR** o **Ya lo activé, reintentar**. |
+| **Ya terminé, pagar mi parte** | Cada persona congela y paga su parte sin esperar al organizador. La función SQL `lock_participant` lo aplica con un lock por vaquita y una huella (`lockSnapshot`) para que dos personas congelando el mismo platillo nunca cobren de más. |
+| Platillos sin dueño | Al cerrar, el organizador elige: repartir entre los que faltan, quedárselo o asignarlo a alguien. |
+| Organizador paga antes o después | `organizer_pays`: "pago con mi tarjeta y cobro después" o "espero a juntar todo". |
+| Avisos en vivo | "💸 Ana te pagó $412" con sonido (Web Audio) y vibración. |
+| Resumen final | Personas, total y tiempo ("cerrada en 6 min") + botón Compartir. |
+
+**Invariante:** la suma de lo que paga cada quien = cuenta + propina, exacto al centavo. Está cubierta por pruebas (incluida una con montos aleatorios y las 3 políticas).
+
+**Migración:** `supabase/migrations/20261202_opcion_a.sql` (idempotente). Aplícala en Supabase → SQL Editor **antes** de desplegar este código. `supabase/schema.sql` ya incluye todo para proyectos nuevos.
+
 ## Ponerlo a correr (15 minutos)
 
 ### 1. Requisitos

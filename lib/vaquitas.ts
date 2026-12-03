@@ -119,7 +119,7 @@ async function completeIfAllPaid(id: string) {
   const { data: pending, error } = await db().from('participants').select('id').eq('vaquita_id', id).neq('status', 'paid').limit(1);
   if (error) throw error;
   if (!pending || pending.length === 0) {
-    const { error: e2 } = await db().from('vaquitas').update({ status: 'complete' }).eq('id', id).eq('status', 'collecting');
+    const { error: e2 } = await db().from('vaquitas').update({ status: 'complete', completed_at: new Date().toISOString() }).eq('id', id).eq('status', 'collecting');
     if (e2) throw e2;
   }
 }
