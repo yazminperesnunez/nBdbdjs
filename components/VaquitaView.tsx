@@ -14,6 +14,7 @@ import PayPanel from './PayPanel';
 import ShareCard from './ShareCard';
 import BankAccountPanel from './BankAccountPanel';
 import CompleteCard from './CompleteCard';
+import ComprobanteCard from './ComprobanteCard';
 
 interface Data { vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[] }
 
@@ -116,7 +117,10 @@ export default function VaquitaView({ id }: { id: string }) {
           {!mine && !isAdmin && <WhoAreYou participants={participants} onChoose={chooseMe} />}
           {mine && !mine.is_organizer && mine.status !== 'paid' && <PayPanel vaquitaId={id} participant={mine} />}
           {mine && !mine.is_organizer && mine.status === 'paid' && (
-            <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+            <>
+              <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+              <div className="center"><ComprobanteCard vaquitaId={id} participantId={mine.id} /></div>
+            </>
           )}
         </>
       )}
@@ -132,7 +136,7 @@ export default function VaquitaView({ id }: { id: string }) {
         <h2>Quiénes</h2>
         <ul className="people">
           {participants.map((p) => (
-            <li key={p.id}>
+            <li key={p.id} style={{ flexWrap: 'wrap' }}>
               <span>{p.name}{p.id === me ? ' (tú)' : ''}{p.is_organizer ? ' · organiza' : ''}</span>
               <span className="row">
                 {p.amount_cents !== null && <span className="small">{formatCents(p.amount_cents)}</span>}
@@ -140,6 +144,9 @@ export default function VaquitaView({ id }: { id: string }) {
                   <span className={`badge ${p.status}`}>{p.status === 'paid' ? '✓ pagó' : p.status === 'charging' ? 'pagando…' : 'pendiente'}</span>
                 )}
               </span>
+              {p.status === 'paid' && !p.is_organizer && (isAdmin || p.id === me) && (
+                <div style={{ width: '100%', textAlign: 'right' }}><ComprobanteCard vaquitaId={id} participantId={p.id} label="Comprobante" /></div>
+              )}
             </li>
           ))}
         </ul>
@@ -238,7 +245,10 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
         </>
       )}
       {iLocked && mine.status === 'paid' && (
-        <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+        <>
+          <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+          <div className="center"><ComprobanteCard vaquitaId={vaquita.id} participantId={mine.id} /></div>
+        </>
       )}
 
       <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} readOnly={iLocked} />

@@ -141,3 +141,8 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
 
 .summary { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; }
 .summary-n { font-size: 1.5rem; font-weight: 750; letter-spacing: -0.02em; }
+
+.receipt-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 8px 0 14px; font-size: 0.95rem; }
+.receipt-list dt { color: var(--muted); }
+.receipt-list dd { margin: 0; word-break: break-all; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
