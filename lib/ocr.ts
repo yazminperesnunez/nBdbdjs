@@ -169,6 +169,16 @@ export async function readReceiptPhotos(
         const alt: PhotoReading = { ...parseReceiptText(b.data.text), text: b.data.text };
         if (readingScore(alt) > readingScore(best)) best = alt;
       }
+      // Se ve la palabra TOTAL pero sin número (el OCR partió la columna de precios): leer como bloque uniforme
+      if (best.totalCents === null && /T[O0]T[A4][L1I]/i.test(best.text)) {
+        await worker.setParameters({ tessedit_pageseg_mode: '6' });
+        const c = await worker.recognize(soft);
+        await worker.setParameters({ tessedit_pageseg_mode: '4' });
+        const alt: PhotoReading = { ...parseReceiptText(c.data.text), text: c.data.text };
+        // Gana si cuadra mejor; si no, al menos rescatamos el total impreso
+        if (readingScore(alt) > readingScore(best)) best = alt;
+        else if (alt.totalCents !== null) best = { ...best, totalCents: alt.totalCents };
+      }
       parts.push(best);
     }
     // Para revisar qué leyó el OCR desde la consola del navegador (no sale del celular)
