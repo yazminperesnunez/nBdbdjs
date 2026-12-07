@@ -1,7 +1,8 @@
 import { db } from '@/lib/supabase-server';
 import { env } from '@/lib/env';
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { completeRestaurantIfCovered, getParticipant, recordPayment } from '@/lib/vaquitas';
+import { completeRestaurantIfCovered, recordPayment } from '@/lib/vaquitas';
+import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +13,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   if (!env.demoMode) throw new HttpError(404, 'No disponible.');
   const { id } = await params;
   const { participantId } = await readJson<{ participantId?: string }>(req);
-  const participant = await getParticipant(id, participantId);
+  const participant = await requireParticipant(req, id, participantId);
   if (participant.status === 'paid') return json({ ok: true });
 
   const { data: charge } = await db().from('charges').select('id, amount_cents')

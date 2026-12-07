@@ -40,6 +40,8 @@ export interface Participant {
   paid_at: string | null;
   locked_at: string | null; // congeló su parte ("Ya terminé, pagar mi parte")
   created_at: string;
+  paid_cents?: number;   // lo que ya llegó si un pago vino incompleto
+  claimed?: boolean;     // ya alguien entró como esta persona desde su celular
 }
 
 export interface Claim {

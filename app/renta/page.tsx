@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
-import { adminKey, meKey, post, seriesAdminKey, store } from '@/lib/client';
+import { adminKey, post, rememberMe, seriesAdminKey, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { splitEqually } from '@/lib/split';
 
@@ -26,12 +26,12 @@ export default function Renta() {
     setError(null);
     setSaving(true);
     try {
-      const r = await post<{ id: string; adminToken: string; participantId: string; seriesId: string | null }>('/api/vaquitas', {
+      const r = await post<{ id: string; adminToken: string; participantId: string; participantToken?: string; seriesId: string | null }>('/api/vaquitas', {
         kind: 'renta', title, organizerName: name,
         rent: { totalCents, roommates: names.map((n) => ({ name: n })), recurring: recurring ? { dayOfMonth: day } : undefined },
       });
       store.set(adminKey(r.id), r.adminToken);
-      store.set(meKey(r.id), r.participantId);
+      rememberMe(r.id, r.participantId, r.participantToken);
       if (r.seriesId) store.set(seriesAdminKey(r.seriesId), r.adminToken);
       router.push(`/v/${r.id}`);
     } catch (e) {

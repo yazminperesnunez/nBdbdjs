@@ -12,10 +12,10 @@ export class ApiError extends Error {
 }
 
 /** POST JSON a nuestra API. Lanza ApiError con el mensaje en español que devuelve el servidor. */
-export async function post<T = unknown>(url: string, body: unknown): Promise<T> {
+export async function post<T = unknown>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; type?: string };
@@ -31,10 +31,38 @@ export const store = {
   set(key: string, value: string) {
     try { window.localStorage.setItem(key, value); } catch { /* sin almacenamiento: seguimos */ }
   },
+  remove(key: string) {
+    try { window.localStorage.removeItem(key); } catch { /* nada */ }
+  },
 };
+
+/** GET JSON con credenciales en headers (nunca en la URL). */
+export async function getJson<T = unknown>(url: string, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, { headers, cache: 'no-store' });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; type?: string };
+  if (!res.ok) throw new ApiError(data.error ?? 'Algo salió mal.', data.type ?? null, res.status);
+  return data as T;
+}
 
 export const adminKey = (id: string) => `vaquita:${id}:admin`;
 export const meKey = (id: string) => `vaquita:${id}:me`;
+export const meTokenKey = (id: string) => `vaquita:${id}:me-token`;
+
+/** Headers que prueban quién eres en esta vaquita: tu token de participante y/o el de organizador. */
+export function creds(id: string): Record<string, string> {
+  const h: Record<string, string> = {};
+  const t = store.get(meTokenKey(id));
+  const a = store.get(adminKey(id));
+  if (t) h['x-participant-token'] = t;
+  if (a) h['x-admin-token'] = a;
+  return h;
+}
+
+/** Guarda "yo soy este participante" en este celular. */
+export function rememberMe(id: string, participantId: string, token: string | null | undefined) {
+  store.set(meKey(id), participantId);
+  if (token) store.set(meTokenKey(id), token);
+}
 // Renta mensual: el organizador y cada roomie se reconocen en todos los meses de la misma serie.
 export const seriesAdminKey = (seriesId: string) => `vaquita:serie:${seriesId}:admin`;
 export const seriesNameKey = (seriesId: string) => `vaquita:serie:${seriesId}:nombre`;

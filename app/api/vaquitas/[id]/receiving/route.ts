@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /** ¿A qué cuenta le llega el dinero de esta vaquita? (solo para quien organiza) */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
-  const secrets = await assertAdmin(id, new URL(req.url).searchParams.get('adminToken'));
+  const secrets = await assertAdmin(id, req.headers.get('x-admin-token'));
   const hostId = (secrets as { host_id?: string | null }).host_id ?? null;
   if (secrets.bank_account_id) return json({ linked: true, legacy: true, clabeLast4: secrets.clabe_last4, canReceive: true });
   if (!hostId) return json({ linked: false, canReceive: false });

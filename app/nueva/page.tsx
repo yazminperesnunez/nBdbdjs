@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
-import { adminKey, downscaleImage, meKey, post, store } from '@/lib/client';
+import { adminKey, downscaleImage, post, rememberMe, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { readReceiptOnDevice } from '@/lib/ocr';
 import { DEMO_ITEMS } from '@/lib/demo-ticket';
@@ -92,11 +92,11 @@ export default function NuevaCuenta() {
     setError(null);
     setSaving(true);
     try {
-      const r = await post<{ id: string; adminToken: string; participantId: string | null }>('/api/vaquitas', {
+      const r = await post<{ id: string; adminToken: string; participantId: string | null; participantToken?: string }>('/api/vaquitas', {
         kind: 'cuenta', title, organizerName: name, tipPercent: tip, organizerPays, items, tableLabel: table,
       });
       store.set(adminKey(r.id), r.adminToken);
-      if (r.participantId) store.set(meKey(r.id), r.participantId);
+      if (r.participantId) rememberMe(r.id, r.participantId, r.participantToken);
       router.push(`/v/${r.id}`);
     } catch (e) {
       setError((e as Error).message);

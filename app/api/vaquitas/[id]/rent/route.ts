@@ -2,7 +2,8 @@ import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json, readJson } from '@/lib/http';
 import { getMembers, getSchedule, periodAfter, revokeAutoConsent, runRentPeriod } from '@/lib/rent';
 import { monthLabel, nextChargeLabel } from '@/lib/rent-dates';
-import { assertAdmin, getParticipant, getVaquita } from '@/lib/vaquitas';
+import { assertAdmin, getVaquita } from '@/lib/vaquitas';
+import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,8 +12,9 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Estado del cobro automático de una renta.
- *  - ?adminToken=…    → vista del organizador: roomies, quién tiene cobro automático y los meses.
- *  - ?participantId=… → vista del roomie: día de cobro y si tiene el cobro automático activado.
+ *  - header x-admin-token          → vista del organizador: roomies, quién tiene cobro automático y los meses.
+ *  - ?participantId + x-participant-token → vista del roomie: día de cobro y si tiene el cobro automático.
+ *  - sin credenciales               → solo el día de cobro (para ofrecer "cóbrame automático").
  */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
@@ -27,7 +29,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
     nextCharge: sched.active ? nextChargeLabel(sched.day_of_month, sched.last_period) : null,
   };
 
-  const adminToken = url.searchParams.get('adminToken');
+  const adminToken = req.headers.get('x-admin-token');
   if (adminToken) {
     await assertAdmin(id, adminToken);
     const { data: months, error } = await db().from('vaquitas').select('id, period, status, total_cents, title')
@@ -42,7 +44,9 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
     });
   }
 
-  const participant = await getParticipant(id, url.searchParams.get('participantId'));
+  const pid = url.searchParams.get('participantId');
+  if (!pid || !req.headers.get('x-participant-token')) return json(base);
+  const participant = await requireParticipant(req, id, pid);
   const me = members.find((m) => m.name === participant.name);
   return json({ ...base, myAuto: Boolean(me?.phone && me.auto_consent_at) });
 });
@@ -62,7 +66,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
 
   if (body.action === 'optout') {
     // El roomie puede apagar su cobro automático cuando quiera.
-    const participant = await getParticipant(id, body.participantId);
+    const participant = await requireParticipant(req, id, body.participantId);
     await revokeAutoConsent(sched.id, participant.name);
     return json({ ok: true });
   }

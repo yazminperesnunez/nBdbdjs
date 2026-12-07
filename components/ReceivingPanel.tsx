@@ -14,7 +14,7 @@ export default function ReceivingPanel({ vaquitaId, adminToken }: { vaquitaId: s
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
-    fetch(`/api/vaquitas/${vaquitaId}/receiving?adminToken=${encodeURIComponent(adminToken)}`)
+    fetch(`/api/vaquitas/${vaquitaId}/receiving`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then(setInfo).catch(() => setInfo(null));
   };
   useEffect(() => {

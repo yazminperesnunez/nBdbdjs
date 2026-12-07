@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { ApiError, post, store } from '@/lib/client';
+import { ApiError, creds, post, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import type { Participant } from '@/lib/types';
 
@@ -23,17 +23,17 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
   const [checked, setChecked] = useState(false);
   const [autoMonthly, setAutoMonthly] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
-  const amount = formatCents(participant.amount_cents ?? 0);
+  const amount = formatCents((participant.amount_cents ?? 0) - (participant.paid_cents ?? 0));
 
   useEffect(() => { setPhone(store.get(PHONE_KEY) ?? ''); }, []);
 
-  async function pay(method: 'pn' | 'qr', resend = false) {
+  async function pay(method: 'pn' | 'qr') {
     setBusy(true); setError(null); setChecked(false);
     try {
       if (method === 'pn') store.set(PHONE_KEY, phone);
       const r = await post<PayResponse & { autoMonthly?: boolean }>(`/api/vaquitas/${vaquitaId}/pay`, {
-        participantId: participant.id, method, phone, resend, autoMonthly: Boolean(monthlyDay && autoMonthly),
-      });
+        participantId: participant.id, method, phone, autoMonthly: Boolean(monthlyDay && autoMonthly),
+      }, creds(vaquitaId));
       if (r.autoMonthly) setAutoSaved(true);
       if (r.demo) { setStep('demo'); return; }
       if (method === 'qr') {
@@ -55,14 +55,14 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
   async function check() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ paid: boolean }>(`/api/vaquitas/${vaquitaId}/check`, { participantId: participant.id });
+      const r = await post<{ paid: boolean }>(`/api/vaquitas/${vaquitaId}/check`, { participantId: participant.id }, creds(vaquitaId));
       setChecked(!r.paid);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
   async function simulate() {
     setBusy(true); setError(null);
-    try { await post(`/api/vaquitas/${vaquitaId}/demo-pay`, { participantId: participant.id }); }
+    try { await post(`/api/vaquitas/${vaquitaId}/demo-pay`, { participantId: participant.id }, creds(vaquitaId)); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -102,7 +102,7 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
           <button className="btn secondary" disabled={busy} onClick={check}>Ya lo aprobé</button>
           {checked && <p className="small muted center">Todavía no vemos tu pago. Espera unos segundos e intenta de nuevo.</p>}
           <div className="row">
-            <button className="btn ghost grow" disabled={busy} onClick={() => pay('pn', true)}>Reenviar</button>
+            <button className="btn ghost grow" disabled={busy} onClick={() => pay('pn')}>Reenviar</button>
             <button className="btn ghost grow" disabled={busy} onClick={() => pay('qr')}>Usar QR</button>
           </div>
         </>
@@ -125,7 +125,7 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
             Tu número no tiene CoDi activado en tu app del banco. Puedes activarlo en 1 minuto (busca &quot;CoDi&quot; en tu app) o pagar ahora con QR.
           </p>
           <button className="btn" disabled={busy} onClick={() => pay('qr')}>Pagar con QR</button>
-          <button className="btn secondary" disabled={busy} onClick={() => pay('pn', true)}>
+          <button className="btn secondary" disabled={busy} onClick={() => pay('pn')}>
             {busy ? 'Reintentando…' : 'Ya lo activé, reintentar'}
           </button>
           <button className="btn ghost" disabled={busy} onClick={() => setStep('idle')}>Usar otro número</button>

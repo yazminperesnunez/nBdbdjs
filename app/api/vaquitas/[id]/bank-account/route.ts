@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /** Estado de la cuenta para recibir del organizador. */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
-  const token = new URL(req.url).searchParams.get('adminToken');
+  const token = req.headers.get('x-admin-token');
   const secrets = await assertAdmin(id, token);
   if (!secrets.bank_account_id) return json({ registered: false });
   const account = await pey().getBankAccount(secrets.bank_account_id);

@@ -4,6 +4,9 @@ import { adminToken, shortId } from '@/lib/ids';
 import { splitEqually } from '@/lib/split';
 import { createRentSchedule } from '@/lib/rent';
 import { currentHost } from '@/lib/hosts';
+import { newParticipantToken } from '@/lib/participant-auth';
+import { DAY, HOUR, clientIpHash, enforce } from '@/lib/rate-limit';
+import { assertSafeText } from '@/lib/abuse';
 import type { ReceiptItem } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -29,8 +32,18 @@ export const POST = handle(async (req: Request) => {
   const body = await readJson<CreateBody>(req);
   const host = await currentHost(req); // si hay anfitrión con sesión, la vaquita cobra a su CLABE
   if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
+  // Límite de creación por IP (las cuentas de anfitrión tienen uno más amplio, propio).
+  const ip = clientIpHash(req);
+  await enforce(host
+    ? [{ key: `create:host:${host.id}`, max: 200, windowSec: DAY }]
+    : [{ key: `create:ip:${ip}`, max: 15, windowSec: HOUR }, { key: `create:ip-day:${ip}`, max: 40, windowSec: DAY }],
+    'Creaste demasiadas vaquitas seguidas. Espera un rato.');
+  // El título viaja como concepto del cobro CoDi: nada que parezca de un banco o una autoridad.
+  assertSafeText(clean(body.title), 'El título');
+  assertSafeText(clean(body.organizerName, 40), 'Tu nombre');
+  assertSafeText(clean(body.tableLabel, 20), 'La mesa');
 
-  const id = shortId();
+  const id = shortId(10);
   const token = adminToken();
 
   // ── Restaurante: la cuenta de una mesa. El restaurante no es participante: cada comensal paga
@@ -68,8 +81,9 @@ export const POST = handle(async (req: Request) => {
       vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
       line_total_cents: i.lineTotalCents, position,
     })));
-    const organizer = await insert('participants', { vaquita_id: id, name: organizerName, is_organizer: true });
-    return json({ id, adminToken: token, participantId: organizer[0].id });
+    const me = newParticipantToken();
+    const organizer = await insert('participants', { vaquita_id: id, name: organizerName, is_organizer: true, secret_hash: me.hash });
+    return json({ id, adminToken: token, participantId: organizer[0].id, participantToken: me.token });
   }
 
   // Renta: los montos se fijan desde el inicio y se empieza a cobrar de inmediato.
@@ -77,6 +91,7 @@ export const POST = handle(async (req: Request) => {
   const roommates = (rent?.roommates ?? []).map((r) => ({ ...r, name: clean(r.name, 40) })).filter((r) => r.name);
   if (!rent || !Number.isInteger(rent.totalCents) || rent.totalCents <= 0) throw new HttpError(400, 'Escribe el monto de la renta.');
   if (roommates.length === 0) throw new HttpError(400, 'Agrega al menos a un roomie.');
+  for (const r of roommates) assertSafeText(r.name, 'El nombre de cada roomie');
 
   const people = [{ name: organizerName, is_organizer: true, amountCents: undefined as number | undefined }, ...roommates.map((r) => ({ name: r.name, is_organizer: false, amountCents: r.amountCents }))];
   // Cada mes se reconoce a cada roomie por su nombre: no puede haber dos iguales.
@@ -99,8 +114,10 @@ export const POST = handle(async (req: Request) => {
     status: 'collecting', total_cents: rent.totalCents, closed_at: now,
   });
   await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host?.id ?? null });
+  const me = newParticipantToken();
   const inserted = await insert('participants', people.map((p, i) => ({
     vaquita_id: id, name: p.name, is_organizer: p.is_organizer, amount_cents: amounts[i],
+    secret_hash: p.is_organizer ? me.hash : null, // cada roomie reclama su lugar desde su celular
     status: p.is_organizer || amounts[i] === 0 ? 'paid' : 'pending',
     paid_at: p.is_organizer || amounts[i] === 0 ? now : null,
   })));
@@ -112,7 +129,7 @@ export const POST = handle(async (req: Request) => {
     if (!Number.isInteger(day) || day < 1 || day > 28) throw new HttpError(400, 'Elige un día de cobro entre el 1 y el 28.');
     seriesId = await createRentSchedule(id, day, people.map((p, i) => ({ name: p.name, isOrganizer: p.is_organizer, amountCents: amounts[i] })));
   }
-  return json({ id, adminToken: token, participantId: organizer.id, seriesId });
+  return json({ id, adminToken: token, participantId: organizer.id, participantToken: me.token, seriesId });
 });
 
 async function insert(table: string, rows: object | object[]) {

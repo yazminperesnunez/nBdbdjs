@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { post } from '@/lib/client';
+import { creds, post } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import type { Claim, Item, Participant } from '@/lib/types';
 
@@ -18,7 +18,7 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
   async function setWeight(itemId: string, weight: number) {
     setPending(itemId); setError(null);
     try {
-      await post(`/api/vaquitas/${vaquitaId}/claims`, { participantId: me.id, itemId, weight });
+      await post(`/api/vaquitas/${vaquitaId}/claims`, { participantId: me.id, itemId, weight }, creds(vaquitaId));
       onChange();
     } catch (e) { setError((e as Error).message); } finally { setPending(null); }
   }
@@ -54,6 +54,11 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
                 {itemClaims.length > 0 && (
                   <span className="who">
                     {itemClaims.map((c) => `${nameOf(c.participant_id)}${Number(c.weight) > 1 ? ` ×${c.weight}` : ''}`).join(', ')}
+                  </span>
+                )}
+                {myClaim && itemClaims.length > 1 && (
+                  <span className="who" style={{ display: 'block' }}>
+                    Tu parte: ~{formatCents(Math.round(item.line_total_cents * weight / itemClaims.reduce((a, c) => a + Number(c.weight), 0)))}
                   </span>
                 )}
               </span>

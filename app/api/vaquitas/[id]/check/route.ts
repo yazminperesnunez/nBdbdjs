@@ -1,7 +1,7 @@
 import { env } from '@/lib/env';
 import { handle, json, readJson } from '@/lib/http';
 import { checkLatestCharge } from '@/lib/payments';
-import { getParticipant } from '@/lib/vaquitas';
+import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +14,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { participantId } = await readJson<{ participantId?: string }>(req);
-  const participant = await getParticipant(id, participantId);
+  const participant = await requireParticipant(req, id, participantId, { allowAdmin: true });
   if (participant.status === 'paid') return json({ paid: true });
   if (env.demoMode) return json({ paid: false });
   return json({ paid: await checkLatestCharge(participant.id) });

@@ -1,6 +1,7 @@
 import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { getParticipant, getVaquita } from '@/lib/vaquitas';
+import { getVaquita } from '@/lib/vaquitas';
+import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
 
@@ -13,15 +14,16 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
 
   const vaquita = await getVaquita(id);
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró.');
-  const participant = await getParticipant(id, participantId);
+  const participant = await requireParticipant(req, id, participantId);
   if (participant.locked_at) throw new HttpError(409, 'Ya congelaste tu parte: ya no puedes cambiar tus platillos.');
   if (typeof itemId !== 'string') throw new HttpError(400, 'Falta el platillo.');
 
   const { data: item } = await db().from('items').select('id').eq('id', itemId).eq('vaquita_id', id).maybeSingle();
   if (!item) throw new HttpError(404, 'Ese platillo no está en la cuenta.');
 
+  // Porciones enteras: 0 = desmarcar, 1–20 = cuántas porciones (nada de 0.01 para pagar centavos).
   const w = Number(weight ?? 1);
-  if (!Number.isFinite(w) || w < 0 || w > 20) throw new HttpError(400, 'Cantidad inválida.');
+  if (!Number.isInteger(w) || w < 0 || w > 20) throw new HttpError(400, 'Cantidad inválida: usa porciones enteras (1, 2, 3…).');
 
   if (w === 0) {
     const { error } = await db().from('claims').delete().eq('participant_id', participant.id).eq('item_id', itemId);

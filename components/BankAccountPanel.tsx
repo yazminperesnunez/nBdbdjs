@@ -22,7 +22,7 @@ export default function BankAccountPanel({ vaquitaId, adminToken }: { vaquitaId:
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/vaquitas/${vaquitaId}/bank-account?adminToken=${encodeURIComponent(adminToken)}`)
+    fetch(`/api/vaquitas/${vaquitaId}/bank-account`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { registered: false }))
       .then(setStatus)
       .catch(() => setStatus({ registered: false }));

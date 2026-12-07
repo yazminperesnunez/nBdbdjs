@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { browserDb } from '@/lib/supabase-browser';
-import { adminKey, meKey, post, seriesAdminKey, seriesNameKey, store } from '@/lib/client';
+import { ApiError, adminKey, creds, getJson, meKey, meTokenKey, post, rememberMe, seriesAdminKey, seriesNameKey, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import { computeLockShare, splitBill } from '@/lib/split';
 import { newlyPaid, playCoin, unlockAudio, vibrate } from '@/lib/notify';
@@ -28,50 +27,64 @@ export default function VaquitaView({ id }: { id: string }) {
   const prevParticipants = useRef<Participant[] | null>(null);
   const [monthlyDay, setMonthlyDay] = useState<number | null>(null);
 
+  const claiming = useRef(false);
+
+  /** "Soy yo": reclama un lugar creado por el organizador (renta) y guarda el token en este celular. */
+  const claim = useCallback(async (participantId: string, silent = false): Promise<boolean> => {
+    if (claiming.current) return false;
+    claiming.current = true;
+    try {
+      const r = await post<{ participantId: string; participantToken: string }>(`/api/vaquitas/${id}/participants/${participantId}/claim`, {}, creds(id));
+      rememberMe(id, r.participantId, r.participantToken);
+      setMe(r.participantId);
+      return true;
+    } catch (e) {
+      if (!silent) window.alert((e as Error).message);
+      if (e instanceof ApiError && e.status === 409 && store.get(meKey(id)) === participantId) { store.remove(meKey(id)); setMe(null); }
+      return false;
+    } finally { claiming.current = false; }
+  }, [id]);
+
   const load = useCallback(async () => {
-    const sb = browserDb();
-    const [v, i, p, c] = await Promise.all([
-      sb.from('vaquitas').select('*').eq('id', id).maybeSingle(),
-      sb.from('items').select('*').eq('vaquita_id', id).order('position'),
-      sb.from('participants').select('*').eq('vaquita_id', id).order('created_at'),
-      sb.from('claims').select('*').eq('vaquita_id', id),
-    ]);
-    if (!v.data) { setNotFound(true); return; }
+    let d: Data;
+    try {
+      // Todo pasa por nuestra API (ya no hay lectura pública de la base).
+      d = await getJson<Data>(`/api/vaquitas/${id}/state`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setNotFound(true);
+      return;
+    }
     // Renta mensual: el organizador entra a cualquier mes con su mismo token, y cada roomie
-    // queda reconocido por su nombre en los meses siguientes.
-    const series = (v.data as Vaquita).series_id;
+    // queda reconocido por su nombre en los meses siguientes (reclamando su lugar del mes).
+    const series = d.vaquita.series_id;
     if (series) {
       const seriesAdmin = store.get(seriesAdminKey(series));
       if (seriesAdmin && !store.get(adminKey(id))) { store.set(adminKey(id), seriesAdmin); setAdmin(seriesAdmin); }
       const myName = store.get(seriesNameKey(series));
       if (myName && !store.get(meKey(id))) {
-        const match = ((p.data ?? []) as Participant[]).find((x) => x.name === myName && !x.is_organizer);
-        if (match) { store.set(meKey(id), match.id); setMe(match.id); }
+        const match = d.participants.find((x) => x.name === myName && !x.is_organizer);
+        if (match && !match.claimed) void claim(match.id, true);
       }
     }
-    setData({
-      vaquita: v.data as Vaquita,
-      items: (i.data ?? []) as Item[],
-      participants: (p.data ?? []) as Participant[],
-      claims: (c.data ?? []) as Claim[],
-    });
-  }, [id]);
+    // Versión anterior (sin token): si mi lugar sigue libre, lo reclamo; si no, olvido ese "yo".
+    const savedMe = store.get(meKey(id));
+    if (savedMe && !store.get(meTokenKey(id))) {
+      const p = d.participants.find((x) => x.id === savedMe);
+      if (p && !p.claimed) void claim(p.id, true);
+      else if (!store.get(adminKey(id))) { store.remove(meKey(id)); setMe(null); }
+    }
+    setData(d);
+  }, [id, claim]);
 
   useEffect(() => {
     setMe(store.get(meKey(id)));
     setAdmin(store.get(adminKey(id)));
     load();
-
-    // Tiempo real: cualquier cambio (alguien se une, marca un platillo o paga) recarga la vaquita.
-    const sb = browserDb();
-    const channel = sb.channel(`vaquita-${id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'participants', filter: `vaquita_id=eq.${id}` }, load)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'claims', filter: `vaquita_id=eq.${id}` }, load)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vaquitas', filter: `id=eq.${id}` }, load)
-      .subscribe();
-    // Respaldo por si el websocket se cae (redes de restaurante…)
-    const timer = setInterval(load, 15_000);
-    return () => { clearInterval(timer); sb.removeChannel(channel); };
+    // Se actualiza solo cada 3 s mientras la pantalla está visible (alguien se une, marca o paga).
+    const tick = () => { if (document.visibilityState === 'visible') load(); };
+    const timer = setInterval(tick, 3_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
   }, [id, load]);
 
   // Día de cobro de la renta mensual (para ofrecer "cóbrame automático" al pagar).
@@ -81,7 +94,7 @@ export default function VaquitaView({ id }: { id: string }) {
     if (!seriesId) return;
     const pid = me ?? firstParticipant;
     if (!pid) return;
-    fetch(`/api/vaquitas/${id}/rent?participantId=${encodeURIComponent(pid)}`)
+    fetch(`/api/vaquitas/${id}/rent?participantId=${encodeURIComponent(pid)}`, { headers: creds(id), cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { dayOfMonth?: number; active?: boolean } | null) => setMonthlyDay(j?.active ? j.dayOfMonth ?? null : null))
       .catch(() => setMonthlyDay(null));
@@ -107,11 +120,16 @@ export default function VaquitaView({ id }: { id: string }) {
     return () => window.removeEventListener('pointerdown', onFirstTouch);
   }, []);
 
-  const chooseMe = (participantId: string) => {
-    store.set(meKey(id), participantId); setMe(participantId);
+  const rememberSeriesName = (participantId: string) => {
     const series = data?.vaquita.series_id;
     const name = data?.participants.find((p) => p.id === participantId)?.name;
     if (series && name) store.set(seriesNameKey(series), name);
+  };
+  /** Se unió con su nombre: el servidor ya le dio su token. */
+  const joined = (participantId: string, token: string) => { rememberMe(id, participantId, token); setMe(participantId); };
+  /** Tocó su nombre en "¿Quién eres?": reclama ese lugar. */
+  const chooseMe = async (participantId: string) => {
+    if (await claim(participantId)) { rememberSeriesName(participantId); load(); }
   };
 
   if (notFound) {
@@ -142,7 +160,7 @@ export default function VaquitaView({ id }: { id: string }) {
       {vaquita.status === 'selecting' && (
         <Selecting
           vaquita={vaquita} items={items} participants={participants} claims={claims}
-          mine={mine} adminToken={admin} onJoined={chooseMe} reload={load}
+          mine={mine} adminToken={admin} onJoined={joined} reload={load}
         />
       )}
 
@@ -196,7 +214,7 @@ export default function VaquitaView({ id }: { id: string }) {
 
 function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJoined, reload }: {
   vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[];
-  mine: Participant | null; adminToken: string | null; onJoined: (id: string) => void; reload: () => void;
+  mine: Participant | null; adminToken: string | null; onJoined: (id: string, token: string) => void; reload: () => void;
 }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -238,7 +256,7 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
     if (!window.confirm(`¿Ya terminaste? Tu parte queda fija en ${formatCents(lockPreview.totalCents)} y ya no podrás cambiar tus platillos.`)) return;
     setBusy(true); setError(null);
     try {
-      await post(`/api/vaquitas/${vaquita.id}/participants/${mine.id}/lock`, restaurant ? { tipPercent: myTip } : {});
+      await post(`/api/vaquitas/${vaquita.id}/participants/${mine.id}/lock`, restaurant ? { tipPercent: myTip } : {}, creds(vaquita.id));
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -246,8 +264,8 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   async function join() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ participantId: string }>(`/api/vaquitas/${vaquita.id}/participants`, { name });
-      onJoined(r.participantId);
+      const r = await post<{ participantId: string; participantToken: string }>(`/api/vaquitas/${vaquita.id}/participants`, { name });
+      onJoined(r.participantId, r.participantToken);
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -282,7 +300,7 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   const iLocked = Boolean(mine?.locked_at);
   return (
     <>
-      {staff && <StaffTable items={items} participants={participants} claims={claims} />}
+      {staff && <StaffTable items={items} participants={participants} claims={claims} tableLabel={vaquita.table_label} unclaimedCents={estimate.unclaimedCents} />}
       {mine && iLocked && mine.status !== 'paid' && (
         <>
           <p className="small muted center">Congelaste tu parte. Págala ahora; los demás siguen eligiendo.</p>
@@ -381,8 +399,8 @@ function WhoAreYou({ participants, onChoose }: { participants: Participant[]; on
     <div className="card stack">
       <h2>¿Quién eres?</h2>
       {pending.map((p) => (
-        <button key={p.id} className="btn secondary" onClick={() => onChoose(p.id)}>
-          {p.name} · {formatCents(p.amount_cents ?? 0)}
+        <button key={p.id} className="btn secondary" disabled={p.claimed} onClick={() => onChoose(p.id)}>
+          {p.name} · {formatCents(p.amount_cents ?? 0)}{p.claimed ? ' · ya entró desde su celular' : ''}
         </button>
       ))}
     </div>
@@ -390,11 +408,24 @@ function WhoAreYou({ participants, onChoose }: { participants: Participant[]; on
 }
 
 /** Restaurante: lo que ve el mesero en su celular, quién marcó y quién ya pagó cada platillo. */
-function StaffTable({ items, participants, claims }: { items: Item[]; participants: Participant[]; claims: Claim[] }) {
+function StaffTable({ items, participants, claims, tableLabel, unclaimedCents }: {
+  items: Item[]; participants: Participant[]; claims: Claim[]; tableLabel: string | null; unclaimedCents: number;
+}) {
   const nameOf = (id: string) => participants.find((p) => p.id === id)?.name ?? '¿?';
   const paid = (id: string) => participants.find((p) => p.id === id)?.status === 'paid';
+  // Aviso para el mesero: cuánto de la cuenta falta por cobrar y cuánto nadie ha marcado.
+  const billCents = items.reduce((a, i) => a + i.line_total_cents, 0);
+  const paidCents = claims.filter((c) => paid(c.participant_id)).reduce((a, c) => a + (c.locked_cents ?? 0), 0);
+  const missing = Math.max(0, billCents - paidCents);
+  const someonePaid = participants.some((p) => p.status === 'paid');
   return (
     <div className="card">
+      {missing > 0 && (someonePaid || unclaimedCents > 0) && (
+        <p className="notice" role="status" style={{ marginTop: 0 }}>
+          <strong>Mesa {tableLabel ?? ''}: faltan {formatCents(missing)} por pagar</strong>
+          {unclaimedCents > 0 ? ` · ${formatCents(unclaimedCents)} sin asignar (nadie lo ha marcado)` : ''}
+        </p>
+      )}
       <h2>Platillos de la mesa</h2>
       <ul className="people small">
         {items.map((i) => {

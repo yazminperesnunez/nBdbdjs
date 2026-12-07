@@ -1,7 +1,8 @@
 import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json } from '@/lib/http';
 import { buildComprobante } from '@/lib/comprobante';
-import { getParticipant, getSecrets, getVaquita } from '@/lib/vaquitas';
+import { getSecrets, getVaquita } from '@/lib/vaquitas';
+import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,9 +10,9 @@ export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ id: string; pid: string }> };
 
 /** Comprobante del pago CoDi de un participante: monto, fecha y clave de rastreo SPEI. */
-export const GET = handle(async (_req: Request, { params }: Ctx) => {
+export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id, pid } = await params;
-  const [vaquita, participant] = await Promise.all([getVaquita(id), getParticipant(id, pid)]);
+  const [vaquita, participant] = await Promise.all([getVaquita(id), requireParticipant(req, id, pid, { allowAdmin: true })]);
   if (participant.status !== 'paid' || participant.is_organizer) throw new HttpError(404, 'Todavía no hay un pago registrado.');
 
   const { data: tx, error } = await db().from('pey_transactions')

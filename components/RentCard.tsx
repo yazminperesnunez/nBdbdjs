@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { post } from '@/lib/client';
+import { creds, post } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import { monthLabel } from '@/lib/rent-dates';
 
@@ -27,7 +27,7 @@ export function RentAdminCard({ vaquitaId, adminToken, currentId }: { vaquitaId:
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    fetch(`/api/vaquitas/${vaquitaId}/rent?adminToken=${encodeURIComponent(adminToken)}`)
+    fetch(`/api/vaquitas/${vaquitaId}/rent`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then(setInfo).catch(() => setInfo(null));
   }, [vaquitaId, adminToken]);
   useEffect(load, [load]);
@@ -97,14 +97,14 @@ export function RentAdminCard({ vaquitaId, adminToken, currentId }: { vaquitaId:
 export function RentRoommateInfo({ vaquitaId, participantId }: { vaquitaId: string; participantId: string }) {
   const [info, setInfo] = useState<{ dayOfMonth: number; active: boolean; myAuto: boolean } | null>(null);
   const load = useCallback(() => {
-    fetch(`/api/vaquitas/${vaquitaId}/rent?participantId=${encodeURIComponent(participantId)}`)
+    fetch(`/api/vaquitas/${vaquitaId}/rent?participantId=${encodeURIComponent(participantId)}`, { headers: creds(vaquitaId), cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then(setInfo).catch(() => setInfo(null));
   }, [vaquitaId, participantId]);
   useEffect(load, [load]);
 
   async function optOut() {
     if (!window.confirm('¿Apagar tu cobro automático? Los siguientes meses pagarás con la liga.')) return;
-    await post(`/api/vaquitas/${vaquitaId}/rent`, { action: 'optout', participantId }).catch(() => {});
+    await post(`/api/vaquitas/${vaquitaId}/rent`, { action: 'optout', participantId }, creds(vaquitaId)).catch(() => {});
     load();
   }
 

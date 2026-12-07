@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { CEP_URL, comprobanteText, type Comprobante } from '@/lib/comprobante';
 import { formatCents } from '@/lib/money';
+import { creds } from '@/lib/client';
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Mexico_City' });
@@ -16,7 +17,7 @@ export default function ComprobanteCard({ vaquitaId, participantId, label = 'Ver
 
   useEffect(() => {
     if (!open || data) return;
-    fetch(`/api/vaquitas/${vaquitaId}/participants/${participantId}/comprobante`)
+    fetch(`/api/vaquitas/${vaquitaId}/participants/${participantId}/comprobante`, { headers: creds(vaquitaId), cache: 'no-store' })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? 'No se pudo cargar'); return j as Comprobante; })
       .then(setData)
       .catch((e: Error) => setError(e.message));
