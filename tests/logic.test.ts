@@ -474,3 +474,39 @@ test('Pato Puntual: paga en 10 minutos o menos desde el cobro', () => {
   assert.equal(isPunctual({ ...base, paid_at: '2026-12-07T20:30:00Z' }, '2026-12-07T20:00:00Z'), false);
   assert.equal(isPunctual({ ...base, locked_at: '2026-12-07T20:25:00Z', paid_at: '2026-12-07T20:30:00Z' }, null), true);
 });
+
+// ───────────── Tickets largos y varias fotos ─────────────
+import { mergeReceipts, readingScore, similarity } from '../lib/ocr-parse.ts';
+
+test('ticket angosto: el nombre en una línea y el precio en la siguiente', () => {
+  const r = parseReceiptText(`ORDEN TACOS AL PASTOR
+   2  x  95.00      190.00
+AGUA DE HORCHATA
+                   45.00
+DESCUENTO CUMPLE  -20.00
+TOTAL A PAGAR     215.00`);
+  assert.deepEqual(r.items, [
+    { name: 'Orden Tacos Al Pastor', quantity: 2, lineTotalCents: 19000 },
+    { name: 'Agua De Horchata', quantity: 1, lineTotalCents: 4500 },
+  ]);
+  assert.equal(r.totalCents, 21500);
+});
+
+test('varias fotos: se quitan los platillos repetidos donde se enciman', () => {
+  const a = { items: [
+    { name: 'Tacos Pastor', quantity: 2, lineTotalCents: 19000 },
+    { name: 'Gringa Arrachera', quantity: 1, lineTotalCents: 14500 },
+    { name: 'Papas Francesa', quantity: 1, lineTotalCents: 8900 },
+  ], totalCents: null };
+  const b = { items: [
+    { name: 'Gringa Arracera', quantity: 1, lineTotalCents: 14500 },   // misma línea con error de OCR
+    { name: 'Papas Francesa', quantity: 1, lineTotalCents: 8900 },
+    { name: 'Refresco', quantity: 1, lineTotalCents: 4200 },
+  ], totalCents: 46600 };
+  const m = mergeReceipts([a, b]);
+  assert.equal(m.items.length, 4);
+  assert.equal(m.duplicatesRemoved, 2);
+  assert.equal(m.totalCents, 46600);
+  assert.ok(similarity('Gringa Arrachera', 'Gringa Arracera') > 0.8);
+  assert.ok(readingScore(m) > 100); // cuadra con el total impreso
+});

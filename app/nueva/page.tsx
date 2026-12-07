@@ -8,7 +8,8 @@ import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
 import { adminKey, post, rememberMe, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
-import { readReceiptOnDevice } from '@/lib/ocr';
+import { readReceiptPhotos } from '@/lib/ocr';
+import { mergeReceipts } from '@/lib/ocr-parse';
 import { DEMO_ITEMS } from '@/lib/demo-ticket';
 import type { ReceiptItem } from '@/lib/types';
 
@@ -42,24 +43,42 @@ export default function NuevaCuenta() {
   const toRows = (items: ReceiptItem[]) =>
     items.map((i) => ({ name: i.name, quantity: i.quantity, price: (i.lineTotalCents / 100).toFixed(2) }));
 
-  /** Lector propio: OCR en el celular, gratis y sin mandar la foto a ningún lado. */
-  async function onPhoto(file: File | undefined) {
-    if (!file) return;
+  const [photos, setPhotos] = useState<Array<{ url: string; items: number }>>([]);
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const appendMode = useRef<'replace' | 'append'>('replace');
+
+  /**
+   * Lector propio: OCR en el celular, gratis y sin mandar la foto a ningún lado.
+   * Acepta varias fotos (ticket largo en partes). Al agregar partes se respetan las correcciones que ya hiciste
+   * y se quitan los platillos repetidos donde las fotos se enciman.
+   */
+  async function onPhotos(list: FileList | null, mode: 'replace' | 'append') {
+    const files = Array.from(list ?? []).filter((f) => f.type.startsWith('image/')).slice(0, 8);
+    if (files.length === 0) return;
     setError(null); setNote(null); setReading(true);
     try {
-      const r = await readReceiptOnDevice(file, (pct, label) => setProgress({ pct, label }));
-      setPrintedTotal(r.totalCents);
-      if (r.items.length === 0) {
+      const r = await readReceiptPhotos(files, (pct, label) => setProgress({ pct, label }));
+      const thumbs = files.map((f, i) => ({ url: URL.createObjectURL(f), items: r.perPhoto[i] ?? 0 }));
+      const base = mode === 'append' ? { items, totalCents: printedTotal } : { items: [], totalCents: null };
+      const merged = mergeReceipts([base, { items: r.items, totalCents: r.totalCents }]);
+      setPhotos((p) => (mode === 'append' ? [...p, ...thumbs] : thumbs));
+      setPrintedTotal(merged.totalCents);
+      const dups = r.duplicatesRemoved + merged.duplicatesRemoved;
+      if (merged.items.length === 0) {
         setRows([{ name: '', quantity: 1, price: '' }]);
         setError('No alcancé a leer platillos. Intenta otra foto con más luz y el ticket derecho, o captúralos a mano.');
       } else {
-        setRows(toRows(r.items));
-        setNote('Leído en tu celular. Revisa que los precios estén bien.');
+        setRows(toRows(merged.items));
+        const sum = merged.items.reduce((acc, i) => acc + i.lineTotalCents, 0);
+        const ok = merged.totalCents !== null && merged.totalCents === sum;
+        setNote(`${ok ? 'Cuadra con el total del ticket.' : 'Leído en tu celular. Revisa los precios.'}${dups > 0 ? ` Quité ${dups} ${dups === 1 ? 'platillo repetido' : 'platillos repetidos'} entre fotos.` : ''}`);
       }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setReading(false); setProgress(null);
+      if (fileRef.current) fileRef.current.value = '';
+      if (galleryRef.current) galleryRef.current.value = '';
     }
   }
 
@@ -112,25 +131,31 @@ export default function NuevaCuenta() {
       <HostBanner />
 
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden
-        onChange={(e) => onPhoto(e.target.files?.[0])} />
+        onChange={(e) => onPhotos(e.target.files, appendMode.current)} />
+      <input ref={galleryRef} type="file" accept="image/*" multiple hidden
+        onChange={(e) => onPhotos(e.target.files, appendMode.current)} />
 
       {step === 1 && (
         <section className="center rise">
           <Duck3D mood={reading ? 'waiting' : 'idle'} size={170} />
           <div className="speech" style={{ marginTop: -4 }}>{reading ? (progress?.label ?? 'Leyendo tu ticket…') : 'Yo leo el ticket por ti. Ponlo derechito y con luz.'}</div>
           <div className="stack" style={{ marginTop: 18 }}>
-            <button className="btn" disabled={reading} onClick={() => fileRef.current?.click()}>
+            <button className="btn" disabled={reading} onClick={() => { appendMode.current = 'replace'; fileRef.current?.click(); }}>
               <Icon name="camera" size={22} /> {reading ? 'Leyendo…' : 'Tomar foto del ticket'}
+            </button>
+            <button className="btn secondary" disabled={reading} onClick={() => { appendMode.current = 'replace'; galleryRef.current?.click(); }}>
+              <Icon name="share" /> Subir fotos de la galería
             </button>
             {progress && (
               <div className="progress" aria-label={progress.label}><div style={{ width: `${progress.pct}%` }} /></div>
             )}
-            <button className="btn secondary" disabled={reading} onClick={() => setRows([{ name: '', quantity: 1, price: '' }])}>
-              <Icon name="edit" /> Capturar a mano
-            </button>
-            <button className="btn ghost small" disabled={reading} onClick={useDemoTicket} style={{ margin: '0 auto' }}>Usar ticket de ejemplo</button>
+            <div className="row" style={{ justifyContent: 'center', gap: 4 }}>
+              <button className="btn ghost small" disabled={reading} onClick={() => setRows([{ name: '', quantity: 1, price: '' }])}><Icon name="edit" size={16} /> Capturar a mano</button>
+              <button className="btn ghost small" disabled={reading} onClick={useDemoTicket}>Usar ticket de ejemplo</button>
+            </div>
           </div>
-          <div className="trust-row" style={{ marginTop: 14 }}><Icon name="lock" size={14} /> La foto se lee en tu celular; no se sube a ningún lado.</div>
+          <p className="small muted" style={{ marginTop: 14 }}><b>¿Ticket largo?</b> Tómalo en partes, de arriba hacia abajo, encimando un poquito cada foto. Yo junto todo y quito lo repetido.</p>
+          <div className="trust-row"><Icon name="lock" size={14} /> Las fotos se leen en tu celular; no se suben a ningún lado.</div>
         </section>
       )}
 
@@ -146,10 +171,23 @@ export default function NuevaCuenta() {
           <div className="receipt rise">
             <div className="row between" style={{ marginBottom: 6 }}>
               <strong style={{ fontFamily: 'var(--font-title)' }}>{restaurant ? restaurant.name : (title || 'Tu ticket')}</strong>
-              <button className="btn ghost small" onClick={() => fileRef.current?.click()} disabled={reading}>
-                <Icon name="camera" size={16} /> {reading ? 'Leyendo…' : 'Otra foto'}
-              </button>
+              <span className="small muted">{items.length} platillos</span>
             </div>
+            <div className="photo-strip" aria-label="Fotos del ticket">
+              {photos.map((ph, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <span key={ph.url} className="thumb"><img src={ph.url} alt={`Parte ${i + 1} del ticket`} /><b>{i + 1}</b></span>
+              ))}
+              <button className="thumb add" disabled={reading} onClick={() => { appendMode.current = 'append'; fileRef.current?.click(); }} aria-label="Agregar otra parte del ticket">
+                <Icon name={reading ? 'clock' : 'plus'} size={20} /><span>{reading ? 'Leyendo' : photos.length ? 'Otra parte' : 'Foto'}</span>
+              </button>
+              {photos.length > 0 && (
+                <button className="thumb add" disabled={reading} onClick={() => { appendMode.current = 'append'; galleryRef.current?.click(); }} aria-label="Agregar fotos desde la galería">
+                  <Icon name="share" size={18} /><span>Galería</span>
+                </button>
+              )}
+            </div>
+            {progress && <div className="progress" style={{ margin: '0 0 10px' }} aria-label={progress.label}><div style={{ width: `${progress.pct}%` }} /></div>}
             {rows.map((r, i) => (
               <div className="edit-row" key={i}>
                 <input aria-label="Platillo" placeholder="Platillo" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
