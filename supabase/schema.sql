@@ -15,11 +15,17 @@ create table if not exists hosts (
   account_holder   text,
   codi_status      text,                                   -- PENDING | PROCESSING | ACTIVE | ERROR
   is_owner         boolean not null default false,         -- solo la dueña de la app puede usar la cuenta por defecto
+  kind             text not null default 'person'
+                   constraint hosts_kind_check check (kind in ('person', 'restaurant')),
+  slug             text,                                   -- QR fijo de mesa: /mesa/<slug>/<mesa>
+  tax_id           text,                                   -- RFC (opcional)
+  tables_count     integer not null default 0 check (tables_count between 0 and 200),
   failed_logins    integer not null default 0,
   locked_until     timestamptz,
   created_at       timestamptz not null default now()
 );
 create index if not exists hosts_bank_account_idx on hosts(bank_account_id);
+create unique index if not exists hosts_slug_idx on hosts(slug) where slug is not null;
 
 create table if not exists host_sessions (
   token_hash   text primary key,                           -- sha256 del token; el token solo vive en la cookie
@@ -39,6 +45,9 @@ create table if not exists vaquitas (
                   check (status in ('selecting', 'collecting', 'complete')),
   tip_percent     numeric(5,2) not null default 0 check (tip_percent between 0 and 100),
   total_cents     integer not null default 0,              -- se congela al cerrar
+  mode            text not null default 'friends'          -- 'friends' (amigos) | 'restaurant' (pagan directo al restaurante)
+                  constraint vaquitas_mode_check check (mode in ('friends', 'restaurant')),
+  table_label     text,                                    -- mesa (modo restaurante)
   organizer_pays  text not null default 'before'           -- 'before': paga con su tarjeta y cobra después; 'after': espera a juntar todo
                   constraint vaquitas_organizer_pays_check check (organizer_pays in ('before', 'after')),
   created_at      timestamptz not null default now(),

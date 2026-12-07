@@ -25,6 +25,7 @@ export default function Home() {
       </div>
       <p className="center small muted">Tus amigos no necesitan instalar nada.</p>
       <p className="center small"><Link href="/anfitrion">🏠 Soy anfitrión: mi cuenta y mis vaquitas</Link></p>
+      <p className="center small"><Link href="/anfitrion?tipo=restaurante">🍽️ Tengo un restaurante: que me paguen por mesa con CoDi</Link></p>
     </main>
   );
 }

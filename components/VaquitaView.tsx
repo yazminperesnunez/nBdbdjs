@@ -130,7 +130,9 @@ export default function VaquitaView({ id }: { id: string }) {
           {toasts.map((t) => <div key={t.key} className="toast">{t.text}</div>)}
         </div>
       )}
-      <p className="small muted" style={{ margin: 0 }}>{vaquita.kind === 'renta' ? '🏠 Renta' : '🧾 Cuenta'} · organiza {vaquita.organizer_name}</p>
+      <p className="small muted" style={{ margin: 0 }}>
+        {vaquita.mode === 'restaurant' ? `🍽️ ${vaquita.organizer_name} · pagas directo al restaurante` : `${vaquita.kind === 'renta' ? '🏠 Renta' : '🧾 Cuenta'} · organiza ${vaquita.organizer_name}`}
+      </p>
       <h1>{vaquita.title}</h1>
 
       <ProgressCard vaquita={vaquita} items={items} participants={participants} isAdmin={isAdmin} />
@@ -201,6 +203,8 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   const [error, setError] = useState<string | null>(null);
   const [policy, setPolicy] = useState<'split_equally' | 'organizer' | 'assign'>('split_equally');
   const [assignTo, setAssignTo] = useState('');
+  const restaurant = vaquita.mode === 'restaurant';
+  const [myTip, setMyTip] = useState(0); // restaurante: propina voluntaria que elige cada comensal
 
   const splitItems = useMemo(() => items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })), [items]);
   const splitClaims = useMemo(() => claims.map((c) => ({
@@ -225,16 +229,16 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   const lockPreview = useMemo(() => {
     if (!mine || mine.is_organizer || mine.locked_at) return null;
     try {
-      return computeLockShare({ items: splitItems, claims: splitClaims, participantId: mine.id, tipPercent: Number(vaquita.tip_percent), lockedParticipantIds: lockedIds });
+      return computeLockShare({ items: splitItems, claims: splitClaims, participantId: mine.id, tipPercent: restaurant ? myTip : Number(vaquita.tip_percent), lockedParticipantIds: lockedIds });
     } catch { return null; }
-  }, [mine, splitItems, splitClaims, vaquita.tip_percent, lockedIds]);
+  }, [mine, splitItems, splitClaims, vaquita.tip_percent, lockedIds, restaurant, myTip]);
 
   async function lockMine() {
     if (!mine || !lockPreview) return;
     if (!window.confirm(`¿Ya terminaste? Tu parte queda fija en ${formatCents(lockPreview.totalCents)} y ya no podrás cambiar tus platillos.`)) return;
     setBusy(true); setError(null);
     try {
-      await post(`/api/vaquitas/${vaquita.id}/participants/${mine.id}/lock`, {});
+      await post(`/api/vaquitas/${vaquita.id}/participants/${mine.id}/lock`, restaurant ? { tipPercent: myTip } : {});
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -260,7 +264,10 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
-  if (!mine) {
+  // Restaurante: el mesero (admin) no es comensal: ve la mesa y puede cerrarla.
+  const staff = restaurant && Boolean(adminToken) && !mine;
+
+  if (!mine && !staff) {
     return (
       <div className="card stack">
         <h2>Únete para marcar lo que pediste</h2>
@@ -271,32 +278,34 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
     );
   }
 
-  const myShare = estimate.shares.find((s) => s.participantId === mine.id);
-  const iLocked = Boolean(mine.locked_at);
+  const myShare = mine ? estimate.shares.find((s) => s.participantId === mine.id) : undefined;
+  const iLocked = Boolean(mine?.locked_at);
   return (
     <>
-      {iLocked && mine.status !== 'paid' && (
+      {staff && <StaffTable items={items} participants={participants} claims={claims} />}
+      {mine && iLocked && mine.status !== 'paid' && (
         <>
           <p className="small muted center">Congelaste tu parte. Págala ahora; los demás siguen eligiendo.</p>
           <PayPanel vaquitaId={vaquita.id} participant={mine} />
         </>
       )}
-      {iLocked && mine.status === 'paid' && (
+      {mine && iLocked && mine.status === 'paid' && (
         <>
           <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
           <div className="center"><ComprobanteCard vaquitaId={vaquita.id} participantId={mine.id} /></div>
         </>
       )}
 
-      <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} readOnly={iLocked} />
+      {mine && <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} readOnly={iLocked} />}
 
       {estimate.unclaimedCents > 0 && !adminToken && (
-        <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar, el organizador decide qué hacer con eso.</p>
+        <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar, {restaurant ? 'el restaurante' : 'el organizador'} decide qué hacer con eso.</p>
       )}
 
       {adminToken && (
         <div className="card stack">
-          <h2>¿Ya marcaron todos?</h2>
+          <h2>{restaurant ? '¿Cerrar la mesa?' : '¿Ya marcaron todos?'}</h2>
+          {restaurant && <p className="small muted" style={{ margin: 0 }}>Si todos pagan su parte, la mesa se cierra sola. Ciérrala tú solo si alguien no ha pagado.</p>}
           {estimate.unclaimedCents > 0 && (
             <div className="stack">
               <p className="notice" style={{ margin: 0 }}>Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar decides qué hacer con eso.</p>
@@ -307,7 +316,7 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
               </ul>
               <div className="chips" role="radiogroup" aria-label="Platillos sin dueño">
                 <button className="chip" aria-pressed={policy === 'split_equally'} onClick={() => setPolicy('split_equally')}>Repartir entre los que faltan</button>
-                <button className="chip" aria-pressed={policy === 'organizer'} onClick={() => setPolicy('organizer')}>Me lo quedo yo</button>
+                {!restaurant && <button className="chip" aria-pressed={policy === 'organizer'} onClick={() => setPolicy('organizer')}>Me lo quedo yo</button>}
                 <button className="chip" aria-pressed={policy === 'assign'} onClick={() => setPolicy('assign')}>Asignar a…</button>
               </div>
               {policy === 'assign' && (
@@ -320,17 +329,35 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
               )}
             </div>
           )}
-          <button className="btn" disabled={busy || participants.length < 2} onClick={() => close('items')}>Cerrar y cobrar a cada quien lo suyo</button>
-          <button className="btn secondary" disabled={busy || participants.length < 2} onClick={() => close('equal')}>Mejor dividir parejo</button>
-          {participants.length < 2 && <p className="small muted center">Comparte el QR para que se unan tus amigos.</p>}
+          <button className="btn" disabled={busy || participants.length < (restaurant ? 1 : 2)} onClick={() => close('items')}>
+            {restaurant ? 'Cerrar mesa y cobrar lo que falta' : 'Cerrar y cobrar a cada quien lo suyo'}
+          </button>
+          <button className="btn secondary" disabled={busy || participants.length < (restaurant ? 1 : 2)} onClick={() => close('equal')}>
+            {restaurant ? 'Repartir lo que falta parejo' : 'Mejor dividir parejo'}
+          </button>
+          {participants.length < (restaurant ? 1 : 2) && (
+            <p className="small muted center">{restaurant ? 'Que los comensales escaneen el QR de la mesa.' : 'Comparte el QR para que se unan tus amigos.'}</p>
+          )}
           {error && <p className="error">{error}</p>}
         </div>
       )}
 
       {!adminToken && error && <p className="error center">{error}</p>}
 
-      {!iLocked && (
+      {mine && !iLocked && (
         <div className="sticky-bottom">
+          {restaurant && lockPreview && lockPreview.portions.length > 0 && (
+            <div className="card" style={{ margin: '0 0 8px', padding: 10 }}>
+              <div className="row between small">
+                <span className="muted">Propina para el restaurante (voluntaria)</span>
+              </div>
+              <div className="chips" style={{ marginTop: 6 }}>
+                {[0, 10, 15].map((t) => (
+                  <button key={t} className="chip" aria-pressed={myTip === t} onClick={() => setMyTip(t)}>{t === 0 ? 'Sin propina' : `${t}%`}</button>
+                ))}
+              </div>
+            </div>
+          )}
           {lockPreview && !mine.is_organizer ? (
             <button className="btn" disabled={busy || lockPreview.portions.length === 0 || lockPreview.totalCents === 0} onClick={lockMine}>
               {lockPreview.portions.length === 0 ? 'Marca lo que pediste' : `Ya terminé, pagar mi parte · ${formatCents(lockPreview.totalCents)}`}
@@ -358,6 +385,33 @@ function WhoAreYou({ participants, onChoose }: { participants: Participant[]; on
           {p.name} · {formatCents(p.amount_cents ?? 0)}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Restaurante: lo que ve el mesero en su celular, quién marcó y quién ya pagó cada platillo. */
+function StaffTable({ items, participants, claims }: { items: Item[]; participants: Participant[]; claims: Claim[] }) {
+  const nameOf = (id: string) => participants.find((p) => p.id === id)?.name ?? '¿?';
+  const paid = (id: string) => participants.find((p) => p.id === id)?.status === 'paid';
+  return (
+    <div className="card">
+      <h2>Platillos de la mesa</h2>
+      <ul className="people small">
+        {items.map((i) => {
+          const cs = claims.filter((c) => c.item_id === i.id);
+          const covered = cs.reduce((a, c) => a + (c.locked_cents ?? 0), 0);
+          return (
+            <li key={i.id} style={{ flexWrap: 'wrap' }}>
+              <span>{i.quantity > 1 ? `${i.quantity}× ` : ''}{i.name}</span>
+              <strong>{formatCents(i.line_total_cents)}</strong>
+              <span className="who" style={{ width: '100%' }}>
+                {cs.length === 0 ? 'Nadie lo ha marcado' : cs.map((c) => `${nameOf(c.participant_id)}${paid(c.participant_id) ? ' ✓' : ''}`).join(', ')}
+                {covered > 0 && covered < i.line_total_cents ? ` · pagado ${formatCents(covered)}` : covered >= i.line_total_cents ? ' · pagado' : ''}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

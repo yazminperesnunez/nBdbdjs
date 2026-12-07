@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from './supabase-server';
 import { pey } from './pey';
-import { recordPayment } from './vaquitas';
+import { completeRestaurantIfCovered, recordPayment } from './vaquitas';
 import type { Transaction } from './pey/types';
 
 const toCents = (pesos: number | undefined) => Math.round((pesos ?? 0) * 100);
@@ -46,6 +46,7 @@ export async function applyTransaction(tx: Transaction): Promise<boolean> {
     paidAtSec: tx.datePaid ?? Math.floor(Date.now() / 1000),
     raw: tx,
   });
+  await completeRestaurantIfCovered(vaquitaId);
   return true;
 }
 

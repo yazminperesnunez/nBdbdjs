@@ -4,6 +4,7 @@ import { env } from './env';
 import { HttpError } from './http';
 import { pey } from './pey';
 import { clabeLast4, isValidClabe } from './clabe';
+import { shortId } from './ids';
 import {
   LOCK_MINUTES, MAX_FAILED_LOGINS, clearSessionCookie, hashPin, hashToken, isValidPhone, isValidPin,
   newSessionToken, readCookie, sessionCookie, verifyPin,
@@ -22,6 +23,10 @@ export interface Host {
   account_holder: string | null;
   codi_status: string | null;
   is_owner: boolean;
+  kind: 'person' | 'restaurant';
+  slug: string | null;
+  tax_id: string | null;
+  tables_count: number;
   failed_logins: number;
   locked_until: string | null;
 }
@@ -34,6 +39,9 @@ export interface PublicHost {
   accountHolder: string | null;
   codiStatus: string | null; // PENDING | PROCESSING | ACTIVE | ERROR | null (sin CLABE)
   canReceive: boolean;       // tiene una cuenta con la que se puede cobrar
+  kind: 'person' | 'restaurant';
+  slug: string | null;
+  tablesCount: number;
 }
 
 const secure = () => env.appUrl.startsWith('https://');
@@ -42,6 +50,7 @@ export function toPublic(h: Host): PublicHost {
   return {
     id: h.id, name: h.name, phoneLast4: h.phone.slice(-4), clabeLast4: h.clabe_last4, accountHolder: h.account_holder,
     codiStatus: h.codi_status, canReceive: Boolean(h.bank_account_id) || (h.is_owner && Boolean(env.peyDefaultBankAccountId)),
+    kind: h.kind ?? 'person', slug: h.slug ?? null, tablesCount: h.tables_count ?? 0,
   };
 }
 
@@ -68,14 +77,30 @@ async function startSession(hostId: string): Promise<string> {
   return sessionCookie(token, secure());
 }
 
-export async function registerHost(input: { name: string; phone: string; pin: string }): Promise<{ host: Host; cookie: string }> {
-  const name = input.name.trim().slice(0, 40);
+/** "Tacos El Güero" → "tacos-el-guero-x7k2" (para el QR fijo de las mesas). */
+export function slugify(name: string, suffix: string): string {
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+  return `${base || 'restaurante'}-${suffix}`;
+}
+
+/** RFC: 12 caracteres = persona moral, 13 = persona física. */
+export const isValidRfc = (rfc: string) => /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfc);
+
+export async function registerHost(input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string }): Promise<{ host: Host; cookie: string }> {
+  const kind = input.kind === 'restaurant' ? 'restaurant' : 'person';
+  const taxId = (input.taxId ?? '').trim().toUpperCase();
+  if (taxId && !isValidRfc(taxId)) throw new HttpError(400, 'El RFC no es válido (12 o 13 caracteres).');
+  const name = input.name.trim().slice(0, kind === 'restaurant' ? 60 : 40);
   const phone = input.phone.replace(/\D/g, '').slice(-10);
   if (!name) throw new HttpError(400, 'Escribe tu nombre.');
   if (!isValidPhone(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
   if (!isValidPin(input.pin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar (nada de 123456 o 111111).');
 
-  const { data, error } = await db().from('hosts').insert({ name, phone, pin_hash: hashPin(input.pin) }).select('*').single();
+  const { data, error } = await db().from('hosts').insert({
+    name, phone, pin_hash: hashPin(input.pin), kind, tax_id: taxId || null,
+    slug: kind === 'restaurant' ? slugify(name, shortId(4)) : null,
+    tables_count: kind === 'restaurant' ? 10 : 0,
+  }).select('*').single();
   if (error) {
     if (String(error.code) === '23505') throw new HttpError(409, 'Ese celular ya tiene cuenta. Entra con tu PIN.');
     throw error;
@@ -116,7 +141,10 @@ export async function saveHostClabe(host: Host, input: { clabe: string; holder: 
   const holder = input.holder.trim().slice(0, 80);
   if (!isValidClabe(clabe)) throw new HttpError(400, 'La CLABE no es válida. Revisa los 18 dígitos.');
   if (!holder) throw new HttpError(400, 'Escribe el nombre del titular de la cuenta.');
-  const account = await pey().registerBankAccount({ alias: `anfitrion-${host.id}`, name: holder, clabe, entity: 'PERSON' });
+  // Restaurante con RFC de persona moral (12) → cuenta de empresa; si no, persona física.
+  const business = host.kind === 'restaurant' && host.tax_id?.length === 12;
+  // (El POST de pey no acepta RFC en la spec actual: solo se guarda en nuestra base.)
+  const account = await pey().registerBankAccount({ alias: `anfitrion-${host.id}`, name: holder, clabe, entity: business ? 'BUSINESS' : 'PERSON' });
   const { data, error } = await db().from('hosts').update({
     bank_account_id: account.id, clabe_last4: clabeLast4(clabe), account_holder: holder, codi_status: account.codiStatus,
   }).eq('id', host.id).select('*').single();
@@ -149,4 +177,14 @@ export async function receivingAccountFor(secrets: { bank_account_id: string | n
   const { data: host } = await db().from('hosts').select('bank_account_id, is_owner').eq('id', secrets.host_id).maybeSingle();
   if (!host) return null;
   return host.bank_account_id ?? (host.is_owner ? env.peyDefaultBankAccountId ?? null : null);
+}
+
+/** Restaurante: cuántas mesas tiene (para imprimir sus QR fijos). */
+export async function setTables(host: Host, count: number): Promise<Host> {
+  if (host.kind !== 'restaurant') throw new HttpError(400, 'Solo los restaurantes tienen mesas.');
+  const n = Math.floor(Number(count));
+  if (!Number.isFinite(n) || n < 1 || n > 200) throw new HttpError(400, 'Escribe un número de mesas entre 1 y 200.');
+  const { data, error } = await db().from('hosts').update({ tables_count: n }).eq('id', host.id).select('*').single();
+  if (error) throw error;
+  return data as Host;
 }

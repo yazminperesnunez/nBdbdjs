@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
 import { adminKey, downscaleImage, meKey, post, store } from '@/lib/client';
@@ -19,6 +19,14 @@ export default function NuevaCuenta() {
   const [rows, setRows] = useState<Row[]>([]);
   const [title, setTitle] = useState('');
   const [name, setName] = useState('');
+  // Restaurante con sesión: se abre la cuenta de una mesa (el restaurante no paga ni participa).
+  const [restaurant, setRestaurant] = useState<{ name: string } | null>(null);
+  const [table, setTable] = useState('');
+  useEffect(() => {
+    fetch('/api/host/me').then((r) => r.json())
+      .then((j) => { if (j.host?.kind === 'restaurant') setRestaurant({ name: j.host.name }); else if (j.host?.name) setName((n) => n || j.host.name); })
+      .catch(() => {});
+  }, []);
   const [tip, setTip] = useState(10);
   const [organizerPays, setOrganizerPays] = useState<'before' | 'after'>('before');
   const [reading, setReading] = useState(false);
@@ -84,11 +92,11 @@ export default function NuevaCuenta() {
     setError(null);
     setSaving(true);
     try {
-      const r = await post<{ id: string; adminToken: string; participantId: string }>('/api/vaquitas', {
-        kind: 'cuenta', title, organizerName: name, tipPercent: tip, organizerPays, items,
+      const r = await post<{ id: string; adminToken: string; participantId: string | null }>('/api/vaquitas', {
+        kind: 'cuenta', title, organizerName: name, tipPercent: tip, organizerPays, items, tableLabel: table,
       });
       store.set(adminKey(r.id), r.adminToken);
-      store.set(meKey(r.id), r.participantId);
+      if (r.participantId) store.set(meKey(r.id), r.participantId);
       router.push(`/v/${r.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -100,7 +108,7 @@ export default function NuevaCuenta() {
 
   return (
     <main>
-      <h1>Dividir una cuenta</h1>
+      <h1>{restaurant ? 'Abrir cuenta de una mesa' : 'Dividir una cuenta'}</h1>
       <p className="muted">Paga como siempre y luego toma foto del ticket.</p>
       <HostBanner />
 
@@ -157,6 +165,17 @@ export default function NuevaCuenta() {
             <button className="btn ghost" onClick={() => setRows((rs) => [...rs, { name: '', quantity: 1, price: '' }])}>+ Agregar platillo</button>
           </div>
 
+          {restaurant ? (
+            <div className="card stack">
+              <div>
+                <label htmlFor="mesa">Mesa</label>
+                <input id="mesa" placeholder="4" value={table} onChange={(e) => setTable(e.target.value.slice(0, 20))} />
+              </div>
+              <p className="small muted" style={{ margin: 0 }}>
+                Cada comensal escanea el QR de su mesa, marca lo suyo, elige su propina y paga con CoDi directo a {restaurant.name}.
+              </p>
+            </div>
+          ) : (
           <div className="card stack">
             <div>
               <label>¿Cuándo pagas la cuenta?</label>
@@ -187,10 +206,11 @@ export default function NuevaCuenta() {
               <input id="name" placeholder="Yazmin" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
           </div>
+          )}
 
           <div className="row between card">
-            <span className="muted">Total con propina</span>
-            <strong className="big-number" style={{ fontSize: '1.6rem' }}>{formatCents(total)}</strong>
+            <span className="muted">{restaurant ? 'Total de la mesa' : 'Total con propina'}</span>
+            <strong className="big-number" style={{ fontSize: '1.6rem' }}>{formatCents(restaurant ? subtotal : total)}</strong>
           </div>
         </>
       )}
@@ -199,8 +219,8 @@ export default function NuevaCuenta() {
 
       {rows.length > 0 && (
         <div className="sticky-bottom">
-          <button className="btn" disabled={saving || items.length === 0 || !name.trim()} onClick={create}>
-            {saving ? 'Creando…' : 'Crear vaquita y compartir'}
+          <button className="btn" disabled={saving || items.length === 0 || (restaurant ? !table.trim() : !name.trim())} onClick={create}>
+            {saving ? 'Creando…' : restaurant ? `Abrir cuenta de la mesa ${table}` : 'Crear vaquita y compartir'}
           </button>
         </div>
       )}

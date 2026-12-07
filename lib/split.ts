@@ -256,13 +256,19 @@ export interface CloseInput {
   mode: 'items' | 'equal';
   unclaimedPolicy: UnclaimedPolicy;
   assignTo?: string;
+  /**
+   * 'shared' (amigos): una propina para toda la cuenta, repartida proporcional.
+   * 'personal' (restaurante): cada quien eligió su propina al pagar; a quien no pagó antes se le aplica tipPercent.
+   */
+  tipMode?: 'shared' | 'personal';
 }
 
 /**
  * Montos finales al cerrar. Quien ya congeló conserva su monto; el resto se reparte entre los demás.
  * Garantiza: suma de totalCents = cuenta + propina, exacto al centavo.
  */
-export function closeShares(input: CloseInput): { shares: ParticipantShare[]; totalCents: number; unclaimedCents: number } {
+export function closeShares(input: CloseInput): { shares: ParticipantShare[]; totalCents: number; unclaimedCents: number; uncoveredCents: number } {
+  if (input.tipMode === 'personal') return closeSharesPersonalTip(input);
   const organizer = input.participants.find((p) => p.isOrganizer);
   const lockedAmounts: Record<string, number> = {};
   for (const p of input.participants) if (p.lockedAmountCents !== null) lockedAmounts[p.id] = p.lockedAmountCents;
@@ -277,7 +283,7 @@ export function closeShares(input: CloseInput): { shares: ParticipantShare[]; to
     const shares = input.participants.map((p) => p.lockedAmountCents !== null
       ? { participantId: p.id, subtotalCents: p.lockedAmountCents, tipCents: 0, totalCents: p.lockedAmountCents, locked: true }
       : equal.get(p.id)!);
-    return { shares, totalCents: total, unclaimedCents: 0 };
+    return { shares, totalCents: total, unclaimedCents: 0, uncoveredCents: 0 };
   }
 
   const r = splitBill({
@@ -290,5 +296,56 @@ export function closeShares(input: CloseInput): { shares: ParticipantShare[]; to
     assignTo: input.assignTo,
     lockedAmounts,
   });
-  return { shares: r.shares, totalCents: r.totalCents, unclaimedCents: r.unclaimedCents };
+  const uncovered = r.totalCents - r.shares.reduce((a, x) => a + x.totalCents, 0);
+  return { shares: r.shares, totalCents: r.totalCents, unclaimedCents: r.unclaimedCents, uncoveredCents: Math.max(0, uncovered) };
+}
+
+/**
+ * Cierre con propina personal (restaurante): la cuenta se reparte igual que siempre, pero la propina
+ * no se comparte: quien congeló conserva la que eligió y a los demás se les aplica tipPercent sobre lo suyo.
+ * Invariante: suma de lo que paga cada quien = cuenta + suma de propinas, exacto al centavo.
+ * uncoveredCents > 0 si quedó cuenta sin nadie a quién cobrarle (todos ya pagaron y sobró algo sin dueño).
+ */
+function closeSharesPersonalTip(input: CloseInput) {
+  const lockedSub = (id: string) => input.claims.reduce((a, c) => (c.participantId === id && c.lockedCents != null ? a + c.lockedCents : a), 0);
+  const bill = input.items.reduce((a, i) => a + i.lineTotalCents, 0);
+  const locked = input.participants.filter((p) => p.lockedAmountCents !== null);
+  const unlocked = input.participants.filter((p) => p.lockedAmountCents === null);
+
+  let subtotals: Map<string, number>;
+  let unclaimedCents = 0;
+  if (input.mode === 'equal') {
+    const rest = bill - locked.reduce((a, p) => a + lockedSub(p.id), 0);
+    if (rest < 0) throw new Error('locked portions exceed the bill');
+    subtotals = new Map(splitEqually(rest, unlocked.map((p) => p.id)).map((x) => [x.participantId, x.totalCents]));
+  } else {
+    const strip: Record<string, number> = {};
+    for (const p of locked) strip[p.id] = lockedSub(p.id); // sin propina: la propina personal se suma aparte
+    const r = splitBill({
+      items: input.items, claims: input.claims, participantIds: input.participants.map((p) => p.id), tipPercent: 0,
+      unclaimedPolicy: input.unclaimedPolicy === 'assign' ? 'assign' : 'split_equally', assignTo: input.assignTo, lockedAmounts: strip,
+    });
+    unclaimedCents = r.unclaimedCents;
+    subtotals = new Map(r.shares.filter((x) => !x.locked).map((x) => [x.participantId, x.subtotalCents]));
+  }
+
+  const shares: ParticipantShare[] = input.participants.map((p) => {
+    if (p.lockedAmountCents !== null) {
+      const sub = lockedSub(p.id);
+      return { participantId: p.id, subtotalCents: sub, tipCents: p.lockedAmountCents - sub, totalCents: p.lockedAmountCents, locked: true };
+    }
+    const sub = subtotals.get(p.id) ?? 0;
+    const tip = tipOf(sub, input.tipPercent);
+    return { participantId: p.id, subtotalCents: sub, tipCents: tip, totalCents: sub + tip, locked: false };
+  });
+  const coveredBill = shares.reduce((a, x) => a + x.subtotalCents, 0);
+  const totalCents = shares.reduce((a, x) => a + x.totalCents, 0);
+  return { shares, totalCents, unclaimedCents, uncoveredCents: Math.max(0, bill - coveredBill) };
+}
+
+/** Restaurante: ¿ya quedó pagada toda la cuenta de la mesa con lo que congelaron los comensales? */
+export function isBillCovered(items: SplitItem[], claims: SplitClaim[]): boolean {
+  const bill = items.reduce((a, i) => a + i.lineTotalCents, 0);
+  const locked = claims.reduce((a, c) => a + (c.lockedCents ?? 0), 0);
+  return bill > 0 && locked >= bill;
 }

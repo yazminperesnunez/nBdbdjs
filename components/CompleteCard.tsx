@@ -7,7 +7,7 @@ import type { Participant, Vaquita } from '@/lib/types';
 /** Tarjeta final: personas, total, tiempo y botón para compartir (ideal para el video del demo). */
 export default function CompleteCard({ vaquita, participants, isAdmin }: { vaquita: Vaquita; participants: Participant[]; isAdmin: boolean }) {
   const [copied, setCopied] = useState(false);
-  const people = participants.length;
+  const people = vaquita.mode === 'restaurant' ? participants.filter((p) => (p.amount_cents ?? 0) > 0).length : participants.length;
   const total = vaquita.total_cents;
   const duration = vaquita.completed_at
     ? formatDuration(new Date(vaquita.completed_at).getTime() - new Date(vaquita.created_at).getTime())
@@ -38,7 +38,11 @@ export default function CompleteCard({ vaquita, participants, isAdmin }: { vaqui
         {duration && <div><div className="summary-n">{duration}</div><div className="small muted">cerrada en</div></div>}
       </div>
 
-      {isAdmin && vaquita.organizer_pays === 'after' ? (
+      {vaquita.mode === 'restaurant' ? (
+        <p className={isAdmin ? 'success' : 'muted'} style={isAdmin ? { fontSize: '1.2rem' } : undefined}>
+          {isAdmin ? `✅ La mesa ${vaquita.table_label ?? ''} quedó pagada: ${formatCents(total)} en tu cuenta.` : '¡Gracias por tu visita! Tu pago ya llegó al restaurante.'}
+        </p>
+      ) : isAdmin && vaquita.organizer_pays === 'after' ? (
         <p className="success" style={{ fontSize: '1.25rem' }}>✅ Ya juntaste {formatCents(collectedFromFriends)}. Ya puedes pagar con tu tarjeta</p>
       ) : (
         <p className="muted">Todos pagaron su parte. {isAdmin ? 'El dinero ya está en tu cuenta.' : 'Gracias por pagar a tiempo.'}</p>

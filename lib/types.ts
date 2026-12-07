@@ -15,6 +15,8 @@ export interface Vaquita {
   created_at: string;
   closed_at: string | null;
   completed_at: string | null;
+  mode: 'friends' | 'restaurant'; // restaurante: cada comensal paga directo al restaurante
+  table_label: string | null;     // mesa (modo restaurante)
   series_id: string | null;  // renta que se cobra sola: agrupa los meses
   period: string | null;     // 'YYYY-MM' del mes de esa renta
 }

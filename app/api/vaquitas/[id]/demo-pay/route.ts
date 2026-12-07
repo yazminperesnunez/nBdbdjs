@@ -1,7 +1,7 @@
 import { db } from '@/lib/supabase-server';
 import { env } from '@/lib/env';
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { getParticipant, recordPayment } from '@/lib/vaquitas';
+import { completeRestaurantIfCovered, getParticipant, recordPayment } from '@/lib/vaquitas';
 
 export const runtime = 'nodejs';
 
@@ -28,5 +28,6 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
     paidAtSec: Math.floor(Date.now() / 1000),
     raw: { demo: true },
   });
+  await completeRestaurantIfCovered(id);
   return json({ ok: true });
 });

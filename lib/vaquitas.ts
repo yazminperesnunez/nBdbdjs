@@ -2,7 +2,7 @@ import 'server-only';
 import { timingSafeEqual } from 'node:crypto';
 import { db } from './supabase-server';
 import { HttpError } from './http';
-import { closeShares, computeLockShare, lockSnapshot, type LockShare, type UnclaimedPolicy } from './split';
+import { closeShares, computeLockShare, isBillCovered, lockSnapshot, type LockShare, type UnclaimedPolicy } from './split';
 import type { Claim, Item, Participant, Vaquita } from './types';
 
 export async function getVaquita(id: string): Promise<Vaquita> {
@@ -62,7 +62,10 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'Esta vaquita ya está cerrada.');
 
   const pre = await loadVaquitaData(id);
-  if (pre.participants.length < 2) throw new HttpError(400, 'Se necesitan al menos 2 personas para dividir.');
+  const restaurant = vaquita.mode === 'restaurant';
+  if (restaurant ? pre.participants.length < 1 : pre.participants.length < 2) {
+    throw new HttpError(400, restaurant ? 'Todavía no se une nadie de la mesa.' : 'Se necesitan al menos 2 personas para dividir.');
+  }
   if (unclaimedPolicy === 'assign') {
     const target = pre.participants.find((p) => p.id === assignTo);
     if (!target) throw new HttpError(400, 'Elige a quién asignarle los platillos sin dueño.');
@@ -80,7 +83,7 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
   try {
     // 2) Leemos el estado definitivo (con los congelados que hayan entrado justo antes) y calculamos.
     const { items, participants: ps, claims } = await loadVaquitaData(id);
-    const { shares, totalCents } = closeShares({
+    const { shares, totalCents, uncoveredCents } = closeShares({
       items: toSplitItems(items),
       claims: toSplitClaims(claims),
       participants: ps.map((p) => ({ id: p.id, isOrganizer: p.is_organizer, lockedAmountCents: p.locked_at ? p.amount_cents ?? 0 : null })),
@@ -88,7 +91,11 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
       mode,
       unclaimedPolicy,
       assignTo,
+      tipMode: restaurant ? 'personal' : 'shared',
     });
+    if (uncoveredCents > 0) {
+      throw new HttpError(409, `Quedan ${(uncoveredCents / 100).toFixed(2)} pesos sin dueño y ya todos pagaron. Agrega a la persona que falta o cóbralo aparte.`);
+    }
 
     for (const s of shares) {
       if (s.locked) continue; // ya congeló: no se toca su monto ni su pago
@@ -129,7 +136,7 @@ async function completeIfAllPaid(id: string) {
  * El cálculo vive en lib/split.ts (computeLockShare); la función SQL lock_participant lo aplica dentro de un
  * lock de la vaquita y lo rechaza si el estado cambió en medio (LOCK_CONFLICT) → recalculamos y reintentamos.
  */
-export async function lockParticipant(vaquitaId: string, participantId: string): Promise<LockShare> {
+export async function lockParticipant(vaquitaId: string, participantId: string, personalTipPercent?: number): Promise<LockShare> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const vaquita = await getVaquita(vaquitaId);
     if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró: tu parte ya está calculada.');
@@ -143,7 +150,8 @@ export async function lockParticipant(vaquitaId: string, participantId: string):
       items: toSplitItems(items),
       claims: toSplitClaims(claims),
       participantId,
-      tipPercent: Number(vaquita.tip_percent),
+      // Restaurante: cada quien elige su propina al pagar (voluntaria). Amigos: la propina del grupo.
+      tipPercent: vaquita.mode === 'restaurant' ? clampTip(personalTipPercent) : Number(vaquita.tip_percent),
       lockedParticipantIds: participants.filter((p) => p.locked_at).map((p) => p.id),
     };
     const share = computeLockShare(input);
@@ -186,4 +194,30 @@ export async function recordPayment(p: {
     p_raw: p.raw as object,
   });
   if (error) throw error;
+}
+
+const clampTip = (t: unknown) => {
+  const n = Number(t ?? 0);
+  return Number.isFinite(n) ? Math.min(30, Math.max(0, n)) : 0;
+};
+
+/**
+ * Restaurante: cuando los comensales ya congelaron y pagaron toda la cuenta de la mesa, se completa sola
+ * (sin que el mesero tenga que cerrar). Quien se unió pero no marcó nada queda en $0.
+ */
+export async function completeRestaurantIfCovered(vaquitaId: string): Promise<boolean> {
+  const vaquita = await getVaquita(vaquitaId);
+  if (vaquita.mode !== 'restaurant' || vaquita.status !== 'selecting') return false;
+  const { items, participants, claims } = await loadVaquitaData(vaquitaId);
+  if (!isBillCovered(toSplitItems(items), toSplitClaims(claims))) return false;
+  const payers = participants.filter((p) => p.locked_at);
+  if (payers.length === 0 || payers.some((p) => p.status !== 'paid')) return false;
+  const now = new Date().toISOString();
+  const idle = participants.filter((p) => !p.locked_at).map((p) => p.id);
+  if (idle.length) await db().from('participants').update({ amount_cents: 0, status: 'paid', paid_at: now }).in('id', idle);
+  const total = payers.reduce((a, p) => a + (p.amount_cents ?? 0), 0);
+  const { error } = await db().from('vaquitas').update({ status: 'complete', total_cents: total, closed_at: now, completed_at: now })
+    .eq('id', vaquitaId).eq('status', 'selecting');
+  if (error) throw error;
+  return true;
 }

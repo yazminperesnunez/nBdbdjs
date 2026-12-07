@@ -13,7 +13,7 @@ export const GET = handle(async (req: Request) => {
   const ids = (links ?? []).map((l) => l.vaquita_id);
   if (ids.length === 0) return json({ vaquitas: [] });
   const { data: vaquitas, error: e2 } = await db().from('vaquitas')
-    .select('id, title, kind, status, total_cents, created_at').in('id', ids).order('created_at', { ascending: false }).limit(50);
+    .select('id, title, kind, mode, table_label, status, total_cents, created_at').in('id', ids).order('created_at', { ascending: false }).limit(50);
   if (e2) throw e2;
   // El token de organizador viaja solo a su anfitrión: así puede administrar sus vaquitas desde otro celular.
   const tokens = new Map((links ?? []).map((l) => [l.vaquita_id, l.admin_token]));

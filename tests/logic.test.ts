@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { allocate, splitBill, splitEqually, computeLockShare, lockSnapshot, closeShares, type SplitClaim } from '../lib/split.ts';
+import { allocate, splitBill, splitEqually, computeLockShare, lockSnapshot, closeShares, isBillCovered, type SplitClaim } from '../lib/split.ts';
 import { isValidClabe, clabeCheckDigit } from '../lib/clabe.ts';
 import { parsePesosToCents, formatCentsShort, formatDuration } from '../lib/money.ts';
 import { InvalidWebhookError, verifyPeyWebhook } from '../lib/pey/webhook.ts';
@@ -375,4 +375,51 @@ test('anfitrión: PIN con hash, PINs fáciles rechazados y cookie de sesión', (
   assert.equal(readCookie(`otra=1; ${HOST_COOKIE}=${encodeURIComponent(token)}; x=2`), token);
   assert.equal(readCookie('otra=1'), null);
   assert.notEqual(hashToken(token), token);
+});
+
+// ───────────────── Restaurante ─────────────────
+
+test('restaurante: cada comensal elige su propina y el último completa la cuenta exacta', () => {
+  const items = [{ id: 'pizza', lineTotalCents: 30001 }, { id: 'agua', lineTotalCents: 4500 }];
+  const claims: SplitClaim[] = [
+    { participantId: 'ana', itemId: 'pizza', weight: 1 },
+    { participantId: 'beto', itemId: 'pizza', weight: 1 },
+    { participantId: 'beto', itemId: 'agua', weight: 1 },
+  ];
+  // Ana congela con 15% de propina
+  const ana = computeLockShare({ items, claims, participantId: 'ana', tipPercent: 15, lockedParticipantIds: [] });
+  claims[0].lockedCents = ana.portions[0].cents;
+  // Beto congela sin propina
+  const beto = computeLockShare({ items, claims, participantId: 'beto', tipPercent: 0, lockedParticipantIds: ['ana'] });
+  for (const p of beto.portions) claims.find((c) => c.participantId === 'beto' && c.itemId === p.itemId)!.lockedCents = p.cents;
+  assert.equal(ana.subtotalCents + beto.subtotalCents, 34501);
+  assert.equal(isBillCovered(items, claims), true);
+  assert.equal(beto.tipCents, 0);
+  assert.equal(ana.tipCents, Math.round(ana.subtotalCents * 0.15));
+});
+
+test('restaurante: cierre sin organizador, propina personal y lo que faltó se reparte entre los que no pagaron', () => {
+  const items = [{ id: 'tacos', lineTotalCents: 20000 }, { id: 'postre', lineTotalCents: 9001 }];
+  const claims: SplitClaim[] = [
+    { participantId: 'ana', itemId: 'tacos', weight: 1, lockedCents: 10000 },
+    { participantId: 'beto', itemId: 'tacos', weight: 1 },
+  ];
+  const participants = [
+    { id: 'ana', isOrganizer: false, lockedAmountCents: 11000 }, // pagó con 10%
+    { id: 'beto', isOrganizer: false, lockedAmountCents: null },
+    { id: 'caro', isOrganizer: false, lockedAmountCents: null },
+  ];
+  const r = closeShares({ items, claims, participants, tipPercent: 0, mode: 'items', unclaimedPolicy: 'split_equally', tipMode: 'personal' });
+  const by = Object.fromEntries(r.shares.map((x) => [x.participantId, x]));
+  assert.equal(by.ana.totalCents, 11000);
+  assert.equal(by.beto.subtotalCents + by.caro.subtotalCents, 10000 + 9001);
+  assert.equal(r.uncoveredCents, 0);
+  assert.equal(sumTotals(r.shares), r.totalCents);
+  assert.equal(r.totalCents, 29001 + 1000); // cuenta + propina de Ana
+
+  // Si todos ya pagaron y sobra algo sin dueño, se avisa (no se le carga a nadie)
+  const allPaid = closeShares({ items, claims: [{ ...claims[0] }, { participantId: 'beto', itemId: 'tacos', weight: 1, lockedCents: 10000 }],
+    participants: [{ id: 'ana', isOrganizer: false, lockedAmountCents: 11000 }, { id: 'beto', isOrganizer: false, lockedAmountCents: 10000 }],
+    tipPercent: 0, mode: 'items', unclaimedPolicy: 'split_equally', tipMode: 'personal' });
+  assert.equal(allPaid.uncoveredCents, 9001);
 });

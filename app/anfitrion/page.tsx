@@ -9,9 +9,9 @@ import { formatCents } from '@/lib/money';
 
 interface Host {
   id: string; name: string; phoneLast4: string; clabeLast4: string | null; accountHolder: string | null;
-  codiStatus: string | null; canReceive: boolean;
+  codiStatus: string | null; canReceive: boolean; kind: 'person' | 'restaurant'; slug: string | null; tablesCount: number;
 }
-interface MyVaquita { id: string; title: string; kind: string; status: string; total_cents: number; created_at: string; adminToken: string }
+interface MyVaquita { id: string; title: string; kind: string; mode?: string; table_label?: string | null; status: string; total_cents: number; created_at: string; adminToken: string }
 
 const STATUS: Record<string, { text: string; ok: boolean }> = {
   ACTIVE: { text: 'Activa: ya puedes recibir pagos CoDi', ok: true },
@@ -25,6 +25,9 @@ export default function Anfitrion() {
   const router = useRouter();
   const [host, setHost] = useState<Host | null | undefined>(undefined);
   const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [kind, setKind] = useState<'person' | 'restaurant'>('person');
+  const [taxId, setTaxId] = useState('');
+  const [tables, setTables] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
@@ -41,7 +44,9 @@ export default function Anfitrion() {
   }, []);
 
   useEffect(() => {
-    setLinkId(new URLSearchParams(window.location.search).get('vincular'));
+    const q = new URLSearchParams(window.location.search);
+    setLinkId(q.get('vincular'));
+    if (q.get('tipo') === 'restaurante') setKind('restaurant');
     fetch('/api/host/me').then((r) => r.json()).then((j) => setHost(j.host ?? null)).catch(() => setHost(null));
   }, []);
   useEffect(() => { if (host) loadVaquitas(); }, [host, loadVaquitas]);
@@ -49,7 +54,7 @@ export default function Anfitrion() {
   async function auth() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ host: Host }>(mode === 'register' ? '/api/host/register' : '/api/host/login', { name, phone, pin });
+      const r = await post<{ host: Host }>(mode === 'register' ? '/api/host/register' : '/api/host/login', { name, phone, pin, kind, taxId: taxId || undefined });
       setHost(r.host); setPin('');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -71,6 +76,12 @@ export default function Anfitrion() {
       await post(`/api/vaquitas/${linkId}/receiving`, { adminToken: token });
       setLinked(true); loadVaquitas();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function saveTables() {
+    setBusy(true); setError(null);
+    try { const r = await post<{ host: Host }>('/api/host/tables', { count: Number(tables) }); setHost(r.host); setTables(''); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
   async function logout() {
@@ -100,7 +111,23 @@ export default function Anfitrion() {
         </div>
         <div className="card stack">
           {mode === 'register' && (
-            <div><label htmlFor="n">Tu nombre</label><input id="n" placeholder="Yazmin" value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <>
+              <div className="chips" role="radiogroup" aria-label="Tipo de anfitrión">
+                <button className="chip" aria-pressed={kind === 'person'} onClick={() => setKind('person')}>🙋 Persona</button>
+                <button className="chip" aria-pressed={kind === 'restaurant'} onClick={() => setKind('restaurant')}>🍽️ Restaurante</button>
+              </div>
+              <p className="small muted" style={{ margin: 0 }}>
+                {kind === 'restaurant'
+                  ? 'Abres la cuenta de cada mesa y cada comensal paga su parte con CoDi directo a tu cuenta. Sin terminal y sin comisión por transacción.'
+                  : 'Organizas cuentas con amigos y rentas; el dinero te llega a ti.'}
+              </p>
+              <div><label htmlFor="n">{kind === 'restaurant' ? 'Nombre del restaurante' : 'Tu nombre'}</label>
+                <input id="n" placeholder={kind === 'restaurant' ? 'Tacos El Güero' : 'Yazmin'} value={name} onChange={(e) => setName(e.target.value)} /></div>
+              {kind === 'restaurant' && (
+                <div><label htmlFor="rfc">RFC (opcional)</label>
+                  <input id="rfc" placeholder="XAXX010101000" value={taxId} onChange={(e) => setTaxId(e.target.value.toUpperCase().replace(/\s/g, '').slice(0, 13))} /></div>
+              )}
+            </>
           )}
           <div><label htmlFor="p">Celular</label>
             <input id="p" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678" value={phone}
@@ -120,9 +147,10 @@ export default function Anfitrion() {
   }
 
   const st = host.codiStatus ? STATUS[host.codiStatus] ?? { text: host.codiStatus, ok: false } : null;
+  const isRestaurant = host.kind === 'restaurant';
   return (
     <main>
-      <p className="small muted" style={{ margin: 0 }}>Anfitrión · ···{host.phoneLast4}</p>
+      <p className="small muted" style={{ margin: 0 }}>{isRestaurant ? '🍽️ Restaurante' : 'Anfitrión'} · ···{host.phoneLast4}</p>
       <h1>Hola, {host.name}</h1>
 
       {linkId && !linked && (
@@ -160,19 +188,40 @@ export default function Anfitrion() {
         {error && <p className="error">{error}</p>}
       </div>
 
-      <div className="stack">
-        <Link href="/nueva" className="btn">📸 Nueva cuenta para dividir</Link>
-        <Link href="/renta" className="btn secondary">🏠 Nueva renta</Link>
-      </div>
+      {isRestaurant ? (
+        <>
+          <div className="stack">
+            <Link href="/nueva" className="btn">🧾 Abrir cuenta de una mesa</Link>
+          </div>
+          <div className="card stack">
+            <h2>Mesas y QR fijos</h2>
+            <p className="small muted" style={{ margin: 0 }}>
+              Imprime un QR por mesa y pégalo. Al pedir la cuenta, los comensales lo escanean y les abre la cuenta de su mesa.
+            </p>
+            <div className="row">
+              <span className="grow">Tienes <strong>{host.tablesCount}</strong> mesas</span>
+              <input aria-label="Número de mesas" inputMode="numeric" placeholder="Cambiar" value={tables}
+                onChange={(e) => setTables(e.target.value.replace(/\D/g, '').slice(0, 3))} style={{ width: 100 }} />
+              <button className="btn secondary" style={{ width: 'auto' }} disabled={busy || !tables} onClick={saveTables}>OK</button>
+            </div>
+            {host.tablesCount > 0 && <Link className="btn ghost" href="/anfitrion/mesas">🖨️ Imprimir QR de las mesas</Link>}
+          </div>
+        </>
+      ) : (
+        <div className="stack">
+          <Link href="/nueva" className="btn">📸 Nueva cuenta para dividir</Link>
+          <Link href="/renta" className="btn secondary">🏠 Nueva renta</Link>
+        </div>
+      )}
 
       {vaquitas.length > 0 && (
         <div className="card">
-          <h2>Mis vaquitas</h2>
+          <h2>{isRestaurant ? 'Cuentas de mesa' : 'Mis vaquitas'}</h2>
           <ul className="people">
             {vaquitas.map((v) => (
               <li key={v.id}>
                 <button className="btn ghost" style={{ padding: 0, minHeight: 0, textAlign: 'left' }} onClick={() => openVaquita(v)}>
-                  {v.kind === 'renta' ? '🏠' : '🧾'} {v.title}
+                  {v.mode === 'restaurant' ? '🍽️' : v.kind === 'renta' ? '🏠' : '🧾'} {v.title}
                 </button>
                 <span className="row small">
                   {v.total_cents > 0 && <span>{formatCents(v.total_cents)}</span>}

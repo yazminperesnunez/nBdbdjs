@@ -15,6 +15,7 @@ interface CreateBody {
   tipPercent?: number;
   organizerPays?: 'before' | 'after';           // cuenta: paga antes con su tarjeta, o espera a juntar todo
   items?: ReceiptItem[];                        // cuenta
+  tableLabel?: string;                          // restaurante: mesa
   rent?: {                                      // renta
     totalCents: number;
     roommates: Array<{ name: string; amountCents?: number }>; // sin amountCents = parejo
@@ -27,12 +28,33 @@ const clean = (s: unknown, max = 60) => (typeof s === 'string' ? s.trim().slice(
 export const POST = handle(async (req: Request) => {
   const body = await readJson<CreateBody>(req);
   const host = await currentHost(req); // si hay anfitrión con sesión, la vaquita cobra a su CLABE
-  const organizerName = clean(body.organizerName, 40);
-  if (!organizerName) throw new HttpError(400, 'Escribe tu nombre.');
   if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
 
   const id = shortId();
   const token = adminToken();
+
+  // ── Restaurante: la cuenta de una mesa. El restaurante no es participante: cada comensal paga
+  //    su parte directo a la CLABE del restaurante (y elige su propina al pagar).
+  if (host?.kind === 'restaurant') {
+    if (body.kind !== 'cuenta') throw new HttpError(400, 'Los restaurantes solo crean cuentas de mesa.');
+    const items = (body.items ?? []).filter((i) => clean(i.name) && Number.isInteger(i.lineTotalCents) && i.lineTotalCents > 0);
+    if (items.length === 0) throw new HttpError(400, 'Agrega al menos un platillo.');
+    const table = clean(body.tableLabel, 20);
+    if (!table) throw new HttpError(400, 'Escribe el número o nombre de la mesa.');
+    await insert('vaquitas', {
+      id, kind: 'cuenta', mode: 'restaurant', table_label: table, title: `Mesa ${table}`,
+      organizer_name: host.name, tip_percent: 0, organizer_pays: 'before',
+    });
+    await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host.id });
+    await insert('items', items.map((i, position) => ({
+      vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
+      line_total_cents: i.lineTotalCents, position,
+    })));
+    return json({ id, adminToken: token, participantId: null });
+  }
+
+  const organizerName = clean(body.organizerName, 40);
+  if (!organizerName) throw new HttpError(400, 'Escribe tu nombre.');
 
   if (body.kind === 'cuenta') {
     const items = (body.items ?? []).filter((i) => clean(i.name) && Number.isInteger(i.lineTotalCents) && i.lineTotalCents > 0);

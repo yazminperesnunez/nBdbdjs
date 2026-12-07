@@ -66,6 +66,15 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 - Desde cualquier celular, el anfitrión ve y administra **Mis vaquitas**.
 - Migración: `supabase/migrations/20261207_anfitriones.sql`.
 
+## Modo restaurante (convive con el de amigos)
+
+- Al registrarse en **/anfitrion**, el anfitrión elige **Persona** o **Restaurante** (RFC opcional; con RFC de persona moral la cuenta se registra como empresa).
+- El restaurante abre la **cuenta de una mesa** (foto del ticket o captura). El restaurante **no es participante ni paga nada**.
+- Cada comensal escanea el **QR fijo de su mesa** (`/mesa/<slug>/<mesa>`, hoja imprimible en `/anfitrion/mesas`), marca lo suyo, **elige su propina (voluntaria)** y paga con CoDi **directo a la CLABE del restaurante**.
+- Cuando entre todos cubren la cuenta, **la mesa se cierra sola**. Si alguien no pagó, el mesero cierra y lo que falta se reparte entre quienes no han pagado.
+- El mesero ve en vivo quién marcó y quién pagó cada platillo, con aviso "💸 Ana te pagó".
+- Migración: `supabase/migrations/20261207_restaurantes.sql`.
+
 ## Ponerlo a correr (15 minutos)
 
 ### 1. Requisitos
