@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatCents, formatCentsShort, formatDuration } from '@/lib/money';
 import type { Participant, Vaquita } from '@/lib/types';
+import { DuckMark } from './Logo';
 
 /** Tarjeta final: personas, total, tiempo y botón para compartir (ideal para el video del demo). */
 export default function CompleteCard({ vaquita, participants, isAdmin }: { vaquita: Vaquita; participants: Participant[]; isAdmin: boolean }) {
@@ -13,7 +14,7 @@ export default function CompleteCard({ vaquita, participants, isAdmin }: { vaqui
     ? formatDuration(new Date(vaquita.completed_at).getTime() - new Date(vaquita.created_at).getTime())
     : null;
   const collectedFromFriends = participants.filter((p) => !p.is_organizer).reduce((a, p) => a + (p.amount_cents ?? 0), 0);
-  const text = `Dividimos ${formatCentsShort(total)} entre ${people} personas${duration ? ` en ${duration}` : ''} con Vaquita y CoDi 🐮`;
+  const text = `Dividimos ${formatCentsShort(total)} entre ${people} personas${duration ? ` en ${duration}` : ''} con QuackPay y CoDi, nadie se hizo pato 🦆`;
 
   async function share() {
     const url = typeof window !== 'undefined' ? window.location.origin : '';
@@ -29,8 +30,8 @@ export default function CompleteCard({ vaquita, participants, isAdmin }: { vaqui
 
   return (
     <div className="card center stack">
-      <div className="confetti" aria-hidden>🎉</div>
-      <h2>¡Vaquita completa!</h2>
+      <DuckMark size={96} className="duck-pop" />
+      <h2>{vaquita.mode === 'restaurant' ? '¡Mesa pagada!' : '¡Cuenta saldada! Nadie se hizo pato'}</h2>
 
       <div className="summary">
         <div><div className="summary-n">{people}</div><div className="small muted">personas</div></div>

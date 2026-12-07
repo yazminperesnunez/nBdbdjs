@@ -1,30 +1,46 @@
+/* QuackPay · identidad visual
+   Índigo (confianza)  #141E46 · Ámbar (acción) #FFB800 · Menta (pagado) #00C48C
+   Hielo (fondo)       #F7F9FC · Pizarra (texto / modo oscuro) #1E293B */
 :root {
-  --bg: #f6f3ec;
+  --indigo: #141E46;
+  --amber: #FFB800;
+  --mint: #00C48C;
+
+  --bg: #F7F9FC;
   --card: #ffffff;
-  --ink: #1d1b16;
-  --muted: #6b665c;
-  --line: #e6e0d3;
-  --brand: #0f7b5f;
+  --ink: #1E293B;
+  --muted: #64748B;
+  --line: #E2E8F0;
+  --brand: #141E46;          /* confianza: encabezados, selección, enlaces */
   --brand-ink: #ffffff;
-  --brand-soft: #dff1ea;
-  --warn: #b3541e;
-  --warn-soft: #fbeadf;
-  --radius: 16px;
+  --brand-soft: #E8EBF7;
+  --accent: #FFB800;         /* acción: botones principales */
+  --accent-ink: #141E46;
+  --ok: #00C48C;             /* pagado / progreso */
+  --ok-ink: #00754F;         /* texto verde con contraste suficiente sobre fondo claro */
+  --ok-soft: #E0F8F0;
+  --warn: #B4540F;
+  --warn-soft: #FFF4DB;
+  --radius: 18px;
+  --font-title: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14130f;
-    --card: #1e1c17;
-    --ink: #f3efe6;
-    --muted: #a39d90;
-    --line: #34312a;
-    --brand: #3fbf98;
-    --brand-ink: #0b1a14;
-    --brand-soft: #1b3a30;
-    --warn: #f0a070;
-    --warn-soft: #3a2619;
+    --bg: #0E1430;
+    --card: #1E293B;
+    --ink: #F7F9FC;
+    --muted: #94A3B8;
+    --line: #334155;
+    --brand: #A5B4FC;
+    --brand-ink: #141E46;
+    --brand-soft: #232F5C;
+    --ok-ink: #3EE0AE;
+    --ok-soft: #0F3B33;
+    --warn: #FFC94D;
+    --warn-soft: #3A2E10;
     color-scheme: dark;
   }
 }
@@ -32,15 +48,17 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body {
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums; /* todos los dígitos del mismo ancho: precios y centavos alineados */
   font-size: 16px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
 
 main { max-width: 480px; margin: 0 auto; padding: 20px 16px 96px; }
-h1 { font-size: 1.6rem; line-height: 1.15; margin: 8px 0 4px; letter-spacing: -0.02em; }
-h2 { font-size: 1.1rem; margin: 0 0 8px; }
+h1, h2, .brand-name { font-family: var(--font-title); }
+h1 { font-size: 1.7rem; line-height: 1.15; margin: 8px 0 4px; letter-spacing: -0.025em; font-weight: 800; }
+h2 { font-size: 1.1rem; margin: 0 0 8px; font-weight: 750; }
 p { margin: 0 0 12px; }
 .muted { color: var(--muted); }
 .small { font-size: 0.875rem; }
@@ -62,15 +80,18 @@ p { margin: 0 0 12px; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   width: 100%; min-height: 52px; padding: 12px 18px;
   border: 0; border-radius: 14px;
-  background: var(--brand); color: var(--brand-ink);
-  font: inherit; font-weight: 650; font-size: 1.05rem;
+  background: var(--accent); color: var(--accent-ink);
+  font: inherit; font-family: var(--font-title); font-weight: 750; font-size: 1.05rem;
+  box-shadow: 0 6px 18px -8px rgba(255, 184, 0, .7);
   cursor: pointer; text-decoration: none;
   transition: transform 0.08s ease, opacity 0.2s ease;
 }
 .btn:active { transform: scale(0.98); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn.secondary { background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
-.btn.ghost { background: transparent; color: var(--brand); min-height: 40px; width: auto; padding: 8px 10px; }
+.btn.secondary { background: transparent; color: var(--ink); border: 1.5px solid var(--line); box-shadow: none; }
+.btn.ghost { background: transparent; color: var(--brand); min-height: 40px; width: auto; padding: 8px 10px; box-shadow: none; }
+.btn.trust { background: var(--indigo); color: #fff; box-shadow: none; }
+a { color: var(--brand); }
 
 input, select {
   width: 100%; min-height: 48px; padding: 10px 14px;
@@ -88,14 +109,14 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
 .chip[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 
 .progress { height: 14px; border-radius: 999px; background: var(--line); overflow: hidden; }
-.progress > div { height: 100%; background: var(--brand); border-radius: 999px; transition: width 0.6s cubic-bezier(.2,.8,.2,1); }
-.big-number { font-size: 2.2rem; font-weight: 750; letter-spacing: -0.03em; line-height: 1.1; }
+.progress > div { height: 100%; background: var(--ok); border-radius: 999px; transition: width 0.6s cubic-bezier(.2,.8,.2,1); }
+.big-number { font-family: var(--font-title); font-size: 2.3rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
 
 .people { list-style: none; padding: 0; margin: 8px 0 0; }
 .people li { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
 .people li:first-child { border-top: 0; }
 .badge { font-size: 0.8rem; padding: 3px 10px; border-radius: 999px; background: var(--line); color: var(--muted); white-space: nowrap; }
-.badge.paid { background: var(--brand-soft); color: var(--brand); font-weight: 650; }
+.badge.paid { background: var(--ok-soft); color: var(--ok-ink); font-weight: 650; }
 .badge.charging { background: var(--warn-soft); color: var(--warn); }
 
 .item {
@@ -109,11 +130,11 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
   width: 26px; height: 26px; flex: none; border-radius: 8px; border: 2px solid var(--line);
   display: grid; place-items: center; font-weight: 800; color: var(--brand-ink);
 }
-.item.mine .check { background: var(--brand); border-color: var(--brand); }
+.item.mine .check { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 .who { font-size: 0.8rem; color: var(--muted); }
 
 .notice { padding: 12px 14px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font-size: 0.95rem; }
-.success { padding: 12px 14px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.success { padding: 12px 14px; border-radius: 12px; background: var(--ok-soft); color: var(--ok-ink); font-weight: 600; }
 .error { color: var(--warn); font-size: 0.95rem; margin-top: 8px; }
 
 .sticky-bottom {
@@ -136,13 +157,13 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
 .toasts { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 16px; }
 .toast {
   max-width: 448px; width: 100%; padding: 12px 16px; border-radius: 14px;
-  background: var(--brand); color: var(--brand-ink); font-weight: 650; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  background: var(--indigo); color: #fff; font-weight: 650; box-shadow: 0 8px 24px rgba(0,0,0,.18); border-left: 4px solid var(--mint);
   animation: toast-in .25s ease;
 }
 @keyframes toast-in { from { transform: translateY(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .summary { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; }
-.summary-n { font-size: 1.5rem; font-weight: 750; letter-spacing: -0.02em; }
+.summary-n { font-family: var(--font-title); font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 
 .receipt-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 8px 0 14px; font-size: 0.95rem; }
 .receipt-list dt { color: var(--muted); }
@@ -158,3 +179,33 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
   main { padding: 0; max-width: none; }
   .qr-sheet { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ───────────── QuackPay: encabezado, logo y momentos ───────────── */
+.topbar { background: var(--indigo); color: #fff; }
+.topbar-in { max-width: 480px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 10px; }
+.topbar a { color: #fff; text-decoration: none; display: flex; align-items: center; gap: 10px; }
+.brand-name { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; }
+.brand-name b { color: var(--amber); font-weight: 800; }
+.topbar .tag { margin-left: auto; font-size: .75rem; opacity: .75; }
+
+.hero-band { background: var(--indigo); color: #fff; border-radius: 0 0 28px 28px; margin: -20px -16px 16px; padding: 28px 20px 30px; text-align: center; }
+.hero-band h1 { color: #fff; }
+.hero-band p { color: #C7CDE6; }
+
+/* Barra de la mesa (Zeigarnik): siempre a la vista arriba */
+.table-progress { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 8px 0 10px; margin: -8px 0 4px; }
+.table-progress .progress { height: 10px; }
+.table-progress .label { display: flex; justify-content: space-between; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+.table-progress .label strong { color: var(--ink); }
+
+.chip .tag-best { display: block; font-size: .65rem; font-weight: 700; opacity: .85; letter-spacing: .02em; text-transform: uppercase; }
+.tip-social { font-size: .8rem; color: var(--muted); margin-top: 6px; }
+
+/* Pato que celebra el pago */
+.duck-pop { width: 112px; height: 112px; margin: 0 auto; display: block; animation: duck-pop .7s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes duck-pop { 0% { transform: scale(.3) rotate(-12deg); opacity: 0; } 60% { transform: scale(1.12) rotate(4deg); opacity: 1; } 100% { transform: scale(1) rotate(0); } }
+.paid-card { text-align: center; border-color: var(--ok); background: linear-gradient(180deg, var(--ok-soft), var(--card) 70%); }
+
+.badge.punctual { background: #FFF4DB; color: #8A5A00; font-weight: 700; }
+@media (prefers-color-scheme: dark) { .badge.punctual { background: #3A2E10; color: #FFC94D; } }
+@media (prefers-reduced-motion: reduce) { .duck-pop, .confetti, .toast { animation: none; } }

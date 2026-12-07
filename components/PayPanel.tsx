@@ -102,7 +102,7 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
       {step === 'sent' && (
         <>
           <p className="success center">📲 Revisa la app de tu banco y aprueba el cobro CoDi de {amount}.</p>
-          {autoSaved && <p className="small center" style={{ color: 'var(--brand)', margin: 0 }}>🔁 Listo: los siguientes meses te llegará solo el día {monthlyDay}.</p>}
+          {autoSaved && <p className="small center" style={{ color: 'var(--ok-ink)', margin: 0 }}>🔁 Listo: los siguientes meses te llegará solo el día {monthlyDay}.</p>}
           <p className="small muted center">Esta pantalla se actualiza sola cuando se confirme.</p>
           <button className="btn secondary" disabled={busy} onClick={check}>Ya lo aprobé</button>
           {checked && <p className="small muted center">Todavía no vemos tu pago. Espera unos segundos e intenta de nuevo.</p>}

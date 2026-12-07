@@ -16,9 +16,12 @@ export default function ShareCard({ vaquita }: { vaquita: Vaquita }) {
     QRCode.toDataURL(u, { errorCorrectionLevel: 'M', margin: 2, width: 560 }).then(setQr).catch(() => setQr(null));
   }, [vaquita.id]);
 
+  // Mensaje con personalidad: cada cobro que se paga trae a alguien nuevo a QuackPay.
   const text = vaquita.kind === 'renta'
-    ? `Hola 👋 Ya está el cobro de "${vaquita.title}". Paga tu parte con CoDi aquí:`
-    : `Ya está la cuenta de ${vaquita.title} 🧾 Marca lo que pediste y paga tu parte con CoDi:`;
+    ? `🏠 Ya está la renta de "${vaquita.title}". Liquida tu parte con CoDi en 10 seg, sin hacerte pato 🦆`
+    : vaquita.status === 'selecting'
+      ? `🧾 Ya está la cuenta de ${vaquita.title}. Marca lo que pediste y paga tu parte con CoDi en 10 seg, sin hacerte pato 🦆`
+      : `Te toca poner tu parte de ${vaquita.title} 🦆 Liquida aquí en 10 seg sin hacerte pato:`;
 
   async function share() {
     if (navigator.share) {

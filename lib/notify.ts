@@ -65,3 +65,27 @@ export function newlyPaid(
     .filter((p) => !p.is_organizer && p.status === 'paid' && before.get(p.id) !== 'paid' && before.has(p.id))
     .map((p) => ({ id: p.id, name: p.name, amountCents: p.amount_cents ?? 0 }));
 }
+
+/** "Quack" sutil (~0.25 s): dos graznidos cortos con onda cuadrada filtrada. Se puede apagar. */
+export function playQuack() {
+  const a = audio();
+  if (!a) return;
+  try { if (window.localStorage.getItem('quackpay:sound') === 'off') return; } catch { /* sin almacenamiento */ }
+  if (a.state === 'suspended') a.resume().catch(() => {});
+  const now = a.currentTime;
+  [0, 0.14].forEach((delay) => {
+    const osc = a.createOscillator();
+    const filter = a.createBiquadFilter();
+    const gain = a.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(520, now + delay);
+    osc.frequency.exponentialRampToValueAtTime(330, now + delay + 0.1);
+    filter.type = 'bandpass'; filter.frequency.value = 1100; filter.Q.value = 3;
+    gain.gain.setValueAtTime(0.0001, now + delay);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + delay + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.11);
+    osc.connect(filter).connect(gain).connect(a.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.12);
+  });
+}

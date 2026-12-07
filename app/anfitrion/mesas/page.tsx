@@ -43,7 +43,7 @@ export default function MesasQr() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={q.src} alt={`QR de la mesa ${q.n}`} />
             <div style={{ fontWeight: 800, fontSize: '1.3rem' }}>Mesa {q.n}</div>
-            <div className="small">Escanea para pagar tu parte con CoDi 🐮</div>
+            <div className="small">Escanea y paga tu parte con CoDi 🦆</div>
           </div>
         ))}
       </div>

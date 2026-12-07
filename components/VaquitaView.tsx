@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { ApiError, adminKey, creds, getJson, meKey, meTokenKey, post, rememberMe, seriesAdminKey, seriesNameKey, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import { computeLockShare, splitBill } from '@/lib/split';
-import { newlyPaid, playCoin, unlockAudio, vibrate } from '@/lib/notify';
+import { newlyPaid, playCoin, playQuack, unlockAudio, vibrate } from '@/lib/notify';
+import { isPunctual, tableTips } from '@/lib/quack';
+import { saveHistory } from '@/lib/history';
+import PaidCelebration from './PaidCelebration';
 import type { Claim, Item, Participant, Vaquita } from '@/lib/types';
 import ProgressCard from './ProgressCard';
 import TipPicker from './TipPicker';
@@ -26,6 +29,8 @@ export default function VaquitaView({ id }: { id: string }) {
   const [admin, setAdmin] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Array<{ key: string; text: string }>>([]);
   const prevParticipants = useRef<Participant[] | null>(null);
+  const prevMyStatus = useRef<string | null>(null);
+  const [justPaid, setJustPaid] = useState(false);
   const [monthlyDay, setMonthlyDay] = useState<number | null>(null);
 
   const claiming = useRef(false);
@@ -114,6 +119,25 @@ export default function VaquitaView({ id }: { id: string }) {
     for (const a of added) setTimeout(() => setToasts((t) => t.filter((x) => x.key !== a.key)), 4000);
   }, [data, admin]);
 
+  // Micro-recompensa: cuando MI pago acaba de confirmarse → pato animado + vibración + "quack".
+  // Y memoria social: guardamos esta cuenta en el historial de este celular.
+  useEffect(() => {
+    if (!data) return;
+    const mineNow = data.participants.find((p) => p.id === me);
+    const before = prevMyStatus.current;
+    prevMyStatus.current = mineNow?.status ?? null;
+    if (mineNow && mineNow.status === 'paid' && before !== null && before !== 'paid') {
+      setJustPaid(true); playQuack(); vibrate(150);
+    }
+    if (mineNow || admin) {
+      saveHistory({
+        id, title: data.vaquita.title, at: data.vaquita.created_at, kind: data.vaquita.kind, mode: data.vaquita.mode,
+        with: data.participants.filter((p) => p.id !== me && !(admin && p.is_organizer)).map((p) => p.name).slice(0, 6),
+        myCents: mineNow && !mineNow.is_organizer ? mineNow.amount_cents : null,
+      });
+    }
+  }, [data, me, admin, id]);
+
   // El navegador solo deja sonar audio después de un toque del usuario.
   useEffect(() => {
     const onFirstTouch = () => unlockAudio();
@@ -154,14 +178,14 @@ export default function VaquitaView({ id }: { id: string }) {
       </p>
       <h1>{vaquita.title}</h1>
 
-      <ProgressCard vaquita={vaquita} items={items} participants={participants} isAdmin={isAdmin} />
+      <ProgressCard vaquita={vaquita} items={items} participants={participants} claims={claims} isAdmin={isAdmin} />
 
       {vaquita.status === 'complete' && <CompleteCard vaquita={vaquita} participants={participants} isAdmin={isAdmin} />}
 
       {vaquita.status === 'selecting' && (
         <Selecting
           vaquita={vaquita} items={items} participants={participants} claims={claims}
-          mine={mine} adminToken={admin} onJoined={joined} reload={load}
+          mine={mine} adminToken={admin} onJoined={joined} reload={load} justPaid={justPaid}
         />
       )}
 
@@ -174,7 +198,7 @@ export default function VaquitaView({ id }: { id: string }) {
           {mine && !mine.is_organizer && vaquita.series_id && <RentRoommateInfo vaquitaId={id} participantId={mine.id} />}
           {mine && !mine.is_organizer && mine.status === 'paid' && (
             <>
-              <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+              <PaidCelebration amountCents={mine.amount_cents ?? 0} fresh={justPaid} punctual={isPunctual(mine, vaquita.closed_at)} />
               <div className="center"><ComprobanteCard vaquitaId={id} participantId={mine.id} /></div>
             </>
           )}
@@ -198,10 +222,19 @@ export default function VaquitaView({ id }: { id: string }) {
               <span>{p.name}{p.id === me ? ' (tú)' : ''}{p.is_organizer ? ' · organiza' : ''}</span>
               <span className="row">
                 {p.amount_cents !== null && <span className="small">{formatCents(p.amount_cents)}</span>}
+                {isPunctual(p, vaquita.closed_at) && <span className="badge punctual" title="Pagó en menos de 10 minutos">⏱️ Puntual</span>}
                 {(vaquita.status !== 'selecting' || p.locked_at) && (
                   <span className={`badge ${p.status}`}>{p.status === 'paid' ? '✓ pagó' : p.status === 'charging' ? 'pagando…' : 'pendiente'}</span>
                 )}
               </span>
+              {isAdmin && vaquita.status === 'collecting' && !p.is_organizer && p.status !== 'paid' && (p.amount_cents ?? 0) > 0 && (
+                <div style={{ width: '100%', textAlign: 'right' }}>
+                  <a className="small" target="_blank" rel="noreferrer"
+                    href={`https://wa.me/?text=${encodeURIComponent(`${p.name}, te toca poner ${formatCents((p.amount_cents ?? 0) - (p.paid_cents ?? 0))} de ${vaquita.title} 🦆 Liquida aquí en 10 seg sin hacerte pato: ${typeof window !== 'undefined' ? window.location.origin : ''}/v/${id}`)}`}>
+                    🦆 Recordarle por WhatsApp
+                  </a>
+                </div>
+              )}
               {p.status === 'paid' && !p.is_organizer && (isAdmin || p.id === me) && (
                 <div style={{ width: '100%', textAlign: 'right' }}><ComprobanteCard vaquitaId={id} participantId={p.id} label="Comprobante" /></div>
               )}
@@ -213,9 +246,9 @@ export default function VaquitaView({ id }: { id: string }) {
   );
 }
 
-function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJoined, reload }: {
+function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJoined, reload, justPaid }: {
   vaquita: Vaquita; items: Item[]; participants: Participant[]; claims: Claim[];
-  mine: Participant | null; adminToken: string | null; onJoined: (id: string, token: string) => void; reload: () => void;
+  mine: Participant | null; adminToken: string | null; onJoined: (id: string, token: string) => void; reload: () => void; justPaid: boolean;
 }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -223,7 +256,10 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
   const [policy, setPolicy] = useState<'split_equally' | 'organizer' | 'assign'>('split_equally');
   const [assignTo, setAssignTo] = useState('');
   const restaurant = vaquita.mode === 'restaurant';
-  const [myTip, setMyTip] = useState(0); // restaurante: propina voluntaria que elige cada comensal
+  const [myTip, setMyTip] = useState(15); // restaurante: propina voluntaria; 15% preseleccionada (se puede cambiar o quitar)
+  const tips = useMemo(() => tableTips(participants, claims), [participants, claims]);
+  const tipSocial = tips.people === 0 ? null
+    : `En tu mesa: ${Object.entries(tips.counts).sort((a, b) => b[1] - a[1]).map(([pct, n]) => `${n} ${Number(pct) === 0 ? 'sin propina' : `dejó${n > 1 ? 'ron' : ''} ${pct}%`}`).join(' · ')}`;
 
   const splitItems = useMemo(() => items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents })), [items]);
   const splitClaims = useMemo(() => claims.map((c) => ({
@@ -310,7 +346,7 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
       )}
       {mine && iLocked && mine.status === 'paid' && (
         <>
-          <p className="success center">✓ Ya pagaste tu parte de {formatCents(mine.amount_cents ?? 0)}. ¡Gracias!</p>
+          <PaidCelebration amountCents={mine.amount_cents ?? 0} fresh={justPaid} punctual={isPunctual(mine, vaquita.closed_at)} />
           <div className="center"><ComprobanteCard vaquitaId={vaquita.id} participantId={mine.id} /></div>
         </>
       )}
@@ -370,7 +406,7 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
               <div className="row between small">
                 <span className="muted">Propina para el restaurante (voluntaria)</span>
               </div>
-              <div style={{ marginTop: 6 }}><TipPicker value={myTip} onChange={setMyTip} label="Propina para el restaurante" /></div>
+              <div style={{ marginTop: 6 }}><TipPicker value={myTip} onChange={setMyTip} label="Propina para el restaurante" suggested={15} popular={tips.top !== null && [0, 10, 15, 20].includes(tips.top) && tips.people >= 2 ? tips.top : null} social={tipSocial} /></div>
               {lockPreview.tipCents > 0 && (
                 <p className="small muted" style={{ margin: '8px 0 0' }}>
                   Tu consumo {formatCents(lockPreview.subtotalCents)} + propina {formatCents(lockPreview.tipCents)} = <strong>{formatCents(lockPreview.totalCents)}</strong>

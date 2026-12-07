@@ -216,7 +216,7 @@ export default function Anfitrion() {
       )}
       {notice && <p className="notice small">{notice}</p>}
 
-      <div className="card stack" style={!host.clabeLast4 && !host.canReceive ? { borderColor: 'var(--brand)', borderWidth: 2 } : undefined}>
+      <div className="card stack" style={!host.clabeLast4 && !host.canReceive ? { borderColor: 'var(--accent)', borderWidth: 2 } : undefined}>
         <h2>{!host.clabeLast4 && !host.canReceive ? 'Paso 2 de 2: tu CLABE para recibir' : 'Tu cuenta para recibir'}</h2>
         {host.clabeLast4 ? (
           <>
@@ -228,7 +228,7 @@ export default function Anfitrion() {
             </details>
           </>
         ) : host.canReceive ? (
-          <p className="success small" style={{ margin: 0 }}>Recibes en la cuenta principal de Vaquita.</p>
+          <p className="success small" style={{ margin: 0 }}>Recibes en la cuenta principal de QuackPay.</p>
         ) : (
           <>
             <p className="small muted" style={{ margin: 0 }}>Guárdala una sola vez. Los pagos CoDi de tus vaquitas llegan directo aquí; la app nunca toca tu dinero.</p>

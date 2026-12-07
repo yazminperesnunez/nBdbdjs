@@ -36,7 +36,7 @@ export async function createCodiCharge(req: ChargeRequest): Promise<ChargeResult
   const phone = (req.phone ?? '').replace(/\D/g, '').slice(-10);
   if (req.method === 'pn' && !/^[0-9]{10}$/.test(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
   // Títulos viejos (de antes del filtro) que parezcan de un banco o autoridad no salen como concepto.
-  const concept = (findBannedWord(req.vaquitaTitle) ? 'Vaquita' : `Vaquita ${req.vaquitaTitle}`).slice(0, 40);
+  const concept = (findBannedWord(req.vaquitaTitle) ? 'QuackPay' : `QuackPay ${req.vaquitaTitle}`).slice(0, 40);
   const ref = numRef();
   const expiration = Math.max(360, req.expirationSec ?? env.peyChargeExpiration);
 

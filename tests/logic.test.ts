@@ -441,3 +441,36 @@ test('títulos normales pasan (sin falsos positivos por palabras parecidas)', ()
     assert.equal(findBannedWord(t), null, t);
   }
 });
+
+// ───────────── QuackPay ─────────────
+import { tableProgress, progressLabel, tableTips, isPunctual } from '../lib/quack.ts';
+
+test('barra de la mesa: restaurante compara contra el consumo, sin contar propinas', () => {
+  const participants = [
+    { id: 'a', is_organizer: false, status: 'paid', amount_cents: 11500, locked_at: 'x' },
+    { id: 'b', is_organizer: false, status: 'pending', amount_cents: null },
+  ];
+  const claims = [{ participant_id: 'a', locked_cents: 10000 }];
+  const r = tableProgress({ mode: 'restaurant', status: 'selecting', totalCents: 0, billCents: 40000, tipPercent: 0, participants, claims });
+  assert.equal(r.pct, 25); assert.equal(r.pendingPeople, 1);
+  assert.equal(progressLabel(r.pct, r.pendingPeople), '25% de la cuenta cubierto — falta 1 persona');
+  assert.equal(progressLabel(100, 0), '¡Cuenta cubierta! Nadie se hizo pato 🦆');
+});
+
+test('propinas de la mesa: solo porcentajes, el más común', () => {
+  const participants = [
+    { id: 'a', is_organizer: false, status: 'paid', amount_cents: 11500, locked_at: 'x' },
+    { id: 'b', is_organizer: false, status: 'paid', amount_cents: 23000, locked_at: 'x' },
+    { id: 'c', is_organizer: false, status: 'pending', amount_cents: 11000, locked_at: 'x' },
+  ];
+  const claims = [{ participant_id: 'a', locked_cents: 10000 }, { participant_id: 'b', locked_cents: 20000 }, { participant_id: 'c', locked_cents: 10000 }];
+  const t = tableTips(participants, claims);
+  assert.equal(t.top, 15); assert.equal(t.counts[15], 2); assert.equal(t.people, 3);
+});
+
+test('Pato Puntual: paga en 10 minutos o menos desde el cobro', () => {
+  const base = { id: 'a', is_organizer: false, status: 'paid', amount_cents: 100 };
+  assert.equal(isPunctual({ ...base, paid_at: '2026-12-07T20:09:00Z' }, '2026-12-07T20:00:00Z'), true);
+  assert.equal(isPunctual({ ...base, paid_at: '2026-12-07T20:30:00Z' }, '2026-12-07T20:00:00Z'), false);
+  assert.equal(isPunctual({ ...base, locked_at: '2026-12-07T20:25:00Z', paid_at: '2026-12-07T20:30:00Z' }, null), true);
+});

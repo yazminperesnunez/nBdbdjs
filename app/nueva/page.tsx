@@ -27,7 +27,7 @@ export default function NuevaCuenta() {
       .then((j) => { if (j.host?.kind === 'restaurant') setRestaurant({ name: j.host.name }); else if (j.host?.name) setName((n) => n || j.host.name); })
       .catch(() => {});
   }, []);
-  const [tip, setTip] = useState(10);
+  const [tip, setTip] = useState(15);
   const [organizerPays, setOrganizerPays] = useState<'before' | 'after'>('before');
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -201,7 +201,7 @@ export default function NuevaCuenta() {
             </div>
             <div>
               <label>Propina (voluntaria)</label>
-              <TipPicker value={tip} onChange={setTip} />
+              <TipPicker value={tip} onChange={setTip} suggested={15} />
               <p className="small muted" style={{ marginTop: 6 }}>Se reparte según lo que consumió cada quien.</p>
             </div>
             <div>

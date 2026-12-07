@@ -46,7 +46,7 @@ export function buildComprobante(input: {
     transactionId: input.tx.pey_transaction_id,
     payerAccountLast4: last4(raw.metadata?.clabe),
     receiverAccountLast4: input.receiverAccountLast4,
-    concept: `Vaquita ${input.vaquita.title}`.slice(0, 40),
+    concept: `QuackPay ${input.vaquita.title}`.slice(0, 40),
     isTest,
   };
 }
