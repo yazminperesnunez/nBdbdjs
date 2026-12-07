@@ -196,6 +196,16 @@ export async function recordPayment(p: {
   if (error) throw error;
 }
 
+/** Pago que llegó incompleto: suma a paid_cents sin marcar a la persona como pagada (idempotente por transacción). */
+export async function recordPartialPayment(p: Parameters<typeof recordPayment>[0]) {
+  const { error } = await db().rpc('record_partial_payment', {
+    p_transaction_id: p.transactionId, p_participant_id: p.participantId, p_charge_id: p.chargeId,
+    p_amount_cents: p.amountCents, p_base_cents: p.baseCents, p_tip_cents: p.tipCents, p_fee_cents: p.feeCents,
+    p_tracking_key: p.trackingKey ?? null, p_paid_at: new Date(p.paidAtSec * 1000).toISOString(), p_raw: p.raw as object,
+  });
+  if (error) throw error;
+}
+
 const clampTip = (t: unknown) => {
   const n = Number(t ?? 0);
   return Number.isFinite(n) ? Math.min(30, Math.max(0, n)) : 0;

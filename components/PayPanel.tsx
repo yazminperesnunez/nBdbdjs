@@ -72,6 +72,11 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
         <span className="muted">Tu parte</span>
         <div className="big-number">{amount}</div>
       </div>
+      {(participant.paid_cents ?? 0) > 0 && (
+        <p className="notice small" style={{ margin: 0 }}>
+          Pago incompleto: llegaron {formatCents(participant.paid_cents ?? 0)} de {formatCents(participant.amount_cents ?? 0)}. Falta pagar {amount}.
+        </p>
+      )}
 
       {step === 'idle' && (
         <>

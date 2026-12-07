@@ -423,3 +423,21 @@ test('restaurante: cierre sin organizador, propina personal y lo que faltó se r
     tipPercent: 0, mode: 'items', unclaimedPolicy: 'split_equally', tipMode: 'personal' });
   assert.equal(allPaid.uncoveredCents, 9001);
 });
+
+// ───────────── Seguridad ─────────────
+import { findBannedWord } from '../lib/abuse-words.ts';
+
+test('títulos que suplantan a un banco o autoridad se rechazan (con acentos y trucos)', () => {
+  assert.equal(findBannedWord('SAT multa pendiente'), 'sat');
+  assert.equal(findBannedWord('Bloqueo de cuenta BBVA'), 'bbva');
+  assert.equal(findBannedWord('Tesorería CDMX'), 'tesoreria');
+  assert.equal(findBannedWord('S4T aviso'), 'sat');
+  assert.equal(findBannedWord('B4NCO'), 'banco');
+  assert.equal(findBannedWord('Pago a Hacienda'), 'hacienda');
+});
+
+test('títulos normales pasan (sin falsos positivos por palabras parecidas)', () => {
+  for (const t of ['Tacos del sábado', 'Renta depa Satélite', 'Cumple de Ana', 'Pizza y chelas', 'Mesa 4', 'Banquete de bodas', 'Yazmin']) {
+    assert.equal(findBannedWord(t), null, t);
+  }
+});

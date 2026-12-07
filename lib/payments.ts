@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from './supabase-server';
 import { pey } from './pey';
-import { completeRestaurantIfCovered, recordPayment } from './vaquitas';
+import { completeRestaurantIfCovered, recordPartialPayment, recordPayment } from './vaquitas';
 import type { Transaction } from './pey/types';
 
 const toCents = (pesos: number | undefined) => Math.round((pesos ?? 0) * 100);
@@ -21,7 +21,7 @@ export async function applyTransaction(tx: Transaction): Promise<boolean> {
     return false;
   }
 
-  const { data: participant } = await db().from('participants').select('id, vaquita_id, amount_cents')
+  const { data: participant } = await db().from('participants').select('id, vaquita_id, amount_cents, paid_cents, status')
     .eq('id', participantId).maybeSingle();
   if (!participant || participant.vaquita_id !== vaquitaId) {
     console.warn('pey: la transacción no corresponde a ningún participante', { id: tx.id });
@@ -29,12 +29,7 @@ export async function applyTransaction(tx: Transaction): Promise<boolean> {
   }
 
   const baseCents = toCents(tx.amountBreakdown?.base ?? tx.amount);
-  if (participant.amount_cents !== null && baseCents < participant.amount_cents) {
-    // Pago incompleto: lo registramos pero lo dejamos visible en logs para aclararlo.
-    console.warn('pey: pago menor al esperado', { id: tx.id, baseCents, expected: participant.amount_cents });
-  }
-
-  await recordPayment({
+  const payment = {
     transactionId: tx.id,
     participantId,
     chargeId: meta.chargeId ?? null,
@@ -45,7 +40,18 @@ export async function applyTransaction(tx: Transaction): Promise<boolean> {
     trackingKey: tx.metadata?.trackingKey,
     paidAtSec: tx.datePaid ?? Math.floor(Date.now() / 1000),
     raw: tx,
-  });
+  };
+
+  const expected = participant.amount_cents ?? 0;
+  const before = participant.paid_cents ?? 0;
+  if (participant.status !== 'paid' && expected > 0 && before + baseCents < expected) {
+    // Pago incompleto: se registra lo que llegó, pero la persona NO queda como pagada; se le cobra lo que falta.
+    console.warn('pey: pago incompleto', { id: tx.id, baseCents, before, expected });
+    await recordPartialPayment(payment);
+    return false;
+  }
+
+  await recordPayment(payment);
   await completeRestaurantIfCovered(vaquitaId);
   return true;
 }
