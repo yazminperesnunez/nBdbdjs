@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { DuckMark } from '@/components/Logo';
 import Link from 'next/link';
 import { db } from '@/lib/supabase-server';
 
@@ -30,7 +31,7 @@ export default async function Mesa({ params }: { params: Promise<{ slug: string;
 
   return (
     <main className="center" style={{ paddingTop: 60 }}>
-      <div className="logo" aria-hidden>🍽️</div>
+      <DuckMark size={72} />
       <h1>Mesa {table}</h1>
       <p className="muted">{host.name}</p>
       <div className="card">

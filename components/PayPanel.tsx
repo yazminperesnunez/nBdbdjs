@@ -5,6 +5,8 @@ import QRCode from 'qrcode';
 import { ApiError, creds, post, store } from '@/lib/client';
 import { formatCents } from '@/lib/money';
 import type { Participant } from '@/lib/types';
+import Icon from './Icon';
+import Duck3D from './Duck3D';
 
 type Step = 'idle' | 'sent' | 'qr' | 'demo' | 'nocodi';
 interface PayResponse { demo?: boolean; method: 'pn' | 'qr'; qrImage?: string | null; qrString?: string }
@@ -23,7 +25,9 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
   const [checked, setChecked] = useState(false);
   const [autoMonthly, setAutoMonthly] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
-  const amount = formatCents((participant.amount_cents ?? 0) - (participant.paid_cents ?? 0));
+  const dueCents = (participant.amount_cents ?? 0) - (participant.paid_cents ?? 0);
+  const amount = formatCents(dueCents);
+  const [whole, cents] = amount.split('.');
 
   useEffect(() => { setPhone(store.get(PHONE_KEY) ?? ''); }, []);
 
@@ -67,10 +71,11 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
   }
 
   return (
-    <div className="card stack">
-      <div className="center">
-        <span className="muted">Tu parte</span>
-        <div className="big-number">{amount}</div>
+    <div className="card stack rise" style={{ paddingTop: 20 }}>
+      {(step === 'sent' || step === 'qr') && <Duck3D mood="waiting" size={130} />}
+      <div className="amount-hero">
+        <div className="k">{step === 'idle' || step === 'nocodi' ? 'Tu parte' : 'Pagando'}</div>
+        <div className="v">{whole}{cents ? <small>.{cents}</small> : null}</div>
       </div>
       {(participant.paid_cents ?? 0) > 0 && (
         <p className="notice small" style={{ margin: 0 }}>
@@ -81,9 +86,12 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
       {step === 'idle' && (
         <>
           <div>
-            <label htmlFor="phone">Tu celular (el de tu app del banco)</label>
-            <input id="phone" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678"
-              value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+            <label htmlFor="phone">Tu celular <span className="muted" style={{ fontWeight: 500 }}>(el de tu app del banco)</span></label>
+            <div className="field">
+              <Icon name="phone" />
+              <input id="phone" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678"
+                value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+            </div>
           </div>
           {monthlyDay ? (
             <label className="row small" style={{ gap: 10, margin: 0, fontWeight: 500, alignItems: 'flex-start' }}>
@@ -92,18 +100,21 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
             </label>
           ) : null}
           <button className="btn" disabled={busy || phone.length !== 10} onClick={() => pay('pn')}>
-            {busy ? 'Enviando…' : `Pagar ${amount} con CoDi`}
+            {busy ? 'Enviando a tu banco…' : <>Pagar {amount} con CoDi <Icon name="arrow" /></>}
           </button>
-          <button className="btn ghost" disabled={busy} onClick={() => pay('qr')}>Prefiero un QR CoDi</button>
-          <p className="small muted center">Te llega una solicitud de cobro a la app de tu banco. Solo la apruebas.</p>
+          <button className="btn ghost" disabled={busy} onClick={() => pay('qr')} style={{ margin: '0 auto' }}><Icon name="qr" size={18} /> Prefiero un QR CoDi</button>
+          <div className="trust-row"><Icon name="shield" size={15} /> Te llega un aviso a tu app del banco. Solo lo apruebas.</div>
         </>
       )}
 
       {step === 'sent' && (
         <>
-          <p className="success center">📲 Revisa la app de tu banco y aprueba el cobro CoDi de {amount}.</p>
-          {autoSaved && <p className="small center" style={{ color: 'var(--ok-ink)', margin: 0 }}>🔁 Listo: los siguientes meses te llegará solo el día {monthlyDay}.</p>}
-          <p className="small muted center">Esta pantalla se actualiza sola cuando se confirme.</p>
+          <ol className="timeline" aria-label="Estado de tu pago">
+            <li className="done"><span className="dot"><Icon name="check" size={16} stroke={3} /></span><span><span className="tt">Cobro enviado</span><span className="td">A tu app del banco, terminación ···{phone.slice(-4)}</span></span></li>
+            <li className="now"><span className="dot"><Icon name="bank" size={15} /></span><span><span className="tt">Apruébalo en tu banco</span><span className="td">Busca la notificación CoDi de {amount}</span></span></li>
+            <li><span className="dot"><Icon name="spark" size={15} /></span><span><span className="tt">¡Listo!</span><span className="td">Esta pantalla cambia sola al confirmarse</span></span></li>
+          </ol>
+          {autoSaved && <p className="small center" style={{ color: 'var(--ok-ink)', margin: 0, display: 'flex', gap: 6, justifyContent: 'center' }}><Icon name="repeat" size={16} /> Los siguientes meses te llegará solo el día {monthlyDay}.</p>}
           <button className="btn secondary" disabled={busy} onClick={check}>Ya lo aprobé</button>
           {checked && <p className="small muted center">Todavía no vemos tu pago. Espera unos segundos e intenta de nuevo.</p>}
           <div className="row">
@@ -140,7 +151,7 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
       {step === 'demo' && (
         <>
           <p className="notice center">Modo demo: no se envió un cobro real.</p>
-          <button className="btn" disabled={busy} onClick={simulate}>✓ Simular que el banco aprobó</button>
+          <button className="btn" disabled={busy} onClick={simulate}><Icon name="check" /> Simular que el banco aprobó</button>
         </>
       )}
 

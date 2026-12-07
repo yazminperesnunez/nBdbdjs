@@ -39,7 +39,7 @@ export default function ComprobanteCard({ vaquitaId, participantId, label = 'Ver
   return (
     <div className="card receipt" style={{ textAlign: 'left' }}>
       <div className="row between">
-        <h2 style={{ margin: 0 }}>🧾 Comprobante</h2>
+        <h2 style={{ margin: 0 }}>Comprobante de pago</h2>
         <button className="icon-btn" aria-label="Cerrar" onClick={() => setOpen(false)}>×</button>
       </div>
       {error && <p className="error">{error}</p>}

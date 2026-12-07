@@ -1,10 +1,12 @@
 'use client';
 
 import TipPicker from '@/components/TipPicker';
+import Duck3D from '@/components/Duck3D';
+import Icon from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
-import { adminKey, downscaleImage, post, rememberMe, store } from '@/lib/client';
+import { adminKey, post, rememberMe, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { readReceiptOnDevice } from '@/lib/ocr';
 import { DEMO_ITEMS } from '@/lib/demo-ticket';
@@ -35,7 +37,6 @@ export default function NuevaCuenta() {
   const [note, setNote] = useState<string | null>(null);
   const [nudge, setNudge] = useState(false); // tocó el botón sin llenar algo: el aviso se pone en rojo
   const [progress, setProgress] = useState<{ pct: number; label: string } | null>(null);
-  const [lastFile, setLastFile] = useState<File | null>(null);
   const [printedTotal, setPrintedTotal] = useState<number | null>(null);
 
   const toRows = (items: ReceiptItem[]) =>
@@ -44,7 +45,7 @@ export default function NuevaCuenta() {
   /** Lector propio: OCR en el celular, gratis y sin mandar la foto a ningún lado. */
   async function onPhoto(file: File | undefined) {
     if (!file) return;
-    setError(null); setNote(null); setReading(true); setLastFile(file);
+    setError(null); setNote(null); setReading(true);
     try {
       const r = await readReceiptOnDevice(file, (pct, label) => setProgress({ pct, label }));
       setPrintedTotal(r.totalCents);
@@ -55,22 +56,6 @@ export default function NuevaCuenta() {
         setRows(toRows(r.items));
         setNote('Leído en tu celular. Revisa que los precios estén bien.');
       }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setReading(false); setProgress(null);
-    }
-  }
-
-  /** Respaldo opcional con IA (solo si el servidor tiene ANTHROPIC_API_KEY). */
-  async function readWithAi() {
-    if (!lastFile) return;
-    setError(null); setReading(true); setProgress({ pct: 50, label: 'Leyendo con IA…' });
-    try {
-      const { base64, mediaType } = await downscaleImage(lastFile);
-      const r = await post<{ items: ReceiptItem[]; totalCents: number | null }>('/api/receipt', { imageBase64: base64, mediaType });
-      setRows(toRows(r.items)); setPrintedTotal(r.totalCents);
-      setNote('Leído con IA. Revisa que los precios estén bien.');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -117,67 +102,78 @@ export default function NuevaCuenta() {
 
   const update = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
+  const step = rows.length === 0 ? 1 : 2;
+
   return (
     <main>
-      <h1>{restaurant ? 'Abrir cuenta de una mesa' : 'Dividir una cuenta'}</h1>
-      <p className="muted">Paga como siempre y luego toma foto del ticket.</p>
+      <p className="steps-label">Paso {step} de 3 · {step === 1 ? 'El ticket' : 'Revisa y ajusta'}</p>
+      <div className="steps" aria-hidden><div className="on" /><div className={step >= 2 ? 'on' : ''} /><div /></div>
+      <h1>{restaurant ? 'Abrir cuenta de una mesa' : step === 1 ? 'Tómale foto al ticket' : 'Revisa el ticket'}</h1>
       <HostBanner />
 
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(e) => onPhoto(e.target.files?.[0])} />
 
-      {rows.length === 0 && (
-        <div className="card center stack">
-          <div className="logo" aria-hidden>🧾</div>
-          <button className="btn" disabled={reading} onClick={() => fileRef.current?.click()}>
-            {reading ? 'Leyendo el ticket…' : '📸 Tomar foto del ticket'}
-          </button>
-          {progress && (
-            <div>
-              <div className="progress"><div style={{ width: `${progress.pct}%` }} /></div>
-              <p className="small muted" style={{ marginTop: 6 }}>{progress.label}</p>
-            </div>
-          )}
-          <p className="small muted">Tip: ticket derecho, con buena luz y que se vea completo.</p>
-          <button className="btn ghost" disabled={reading} onClick={() => setRows([{ name: '', quantity: 1, price: '' }])}>
-            o captúralo a mano
-          </button>
-          <button className="btn ghost small" disabled={reading} onClick={useDemoTicket}>Usar ticket de ejemplo</button>
-        </div>
+      {step === 1 && (
+        <section className="center rise">
+          <Duck3D mood={reading ? 'waiting' : 'idle'} size={170} />
+          <div className="speech" style={{ marginTop: -4 }}>{reading ? (progress?.label ?? 'Leyendo tu ticket…') : 'Yo leo el ticket por ti. Ponlo derechito y con luz.'}</div>
+          <div className="stack" style={{ marginTop: 18 }}>
+            <button className="btn" disabled={reading} onClick={() => fileRef.current?.click()}>
+              <Icon name="camera" size={22} /> {reading ? 'Leyendo…' : 'Tomar foto del ticket'}
+            </button>
+            {progress && (
+              <div className="progress" aria-label={progress.label}><div style={{ width: `${progress.pct}%` }} /></div>
+            )}
+            <button className="btn secondary" disabled={reading} onClick={() => setRows([{ name: '', quantity: 1, price: '' }])}>
+              <Icon name="edit" /> Capturar a mano
+            </button>
+            <button className="btn ghost small" disabled={reading} onClick={useDemoTicket} style={{ margin: '0 auto' }}>Usar ticket de ejemplo</button>
+          </div>
+          <div className="trust-row" style={{ marginTop: 14 }}><Icon name="lock" size={14} /> La foto se lee en tu celular; no se sube a ningún lado.</div>
+        </section>
       )}
 
-      {rows.length > 0 && (
+      {step === 2 && (
         <>
-          <div className="card">
-            <div className="row between">
-              <h2>Platillos</h2>
-              <button className="btn ghost" onClick={() => fileRef.current?.click()} disabled={reading}>
-                {reading ? 'Leyendo…' : 'Otra foto'}
+          {note && <p className="success small rise" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Icon name="check" size={18} /> {note}</p>}
+          {printedTotal !== null && printedTotal !== subtotal && (
+            <p className="notice small">
+              El ticket dice {formatCents(printedTotal)} y la suma de platillos da {formatCents(subtotal)}. Revisa si falta o sobra algo.
+            </p>
+          )}
+
+          <div className="receipt rise">
+            <div className="row between" style={{ marginBottom: 6 }}>
+              <strong style={{ fontFamily: 'var(--font-title)' }}>{restaurant ? restaurant.name : (title || 'Tu ticket')}</strong>
+              <button className="btn ghost small" onClick={() => fileRef.current?.click()} disabled={reading}>
+                <Icon name="camera" size={16} /> {reading ? 'Leyendo…' : 'Otra foto'}
               </button>
             </div>
-            {progress && <p className="small muted">{progress.label} {progress.pct}%</p>}
-            {note && <p className="success small">{note}</p>}
-            {printedTotal !== null && printedTotal !== subtotal && (
-              <p className="notice small">
-                El ticket dice {formatCents(printedTotal)} y la suma de platillos da {formatCents(subtotal)}. Revisa si falta o sobra algo.
-              </p>
-            )}
-            <p className="small muted">Puedes corregir nombres y precios.</p>
-            {lastFile && (
-              <button className="btn ghost small" disabled={reading} onClick={readWithAi}>¿No salió bien? Leer con IA</button>
-            )}
             {rows.map((r, i) => (
               <div className="edit-row" key={i}>
                 <input aria-label="Platillo" placeholder="Platillo" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
-                <input aria-label="Precio" inputMode="decimal" placeholder="$0.00" value={r.price} onChange={(e) => update(i, { price: e.target.value })} />
-                <button className="icon-btn" aria-label="Quitar" onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}>×</button>
+                <input aria-label="Precio" inputMode="decimal" placeholder="$0.00" value={r.price} onChange={(e) => update(i, { price: e.target.value })} style={{ textAlign: 'right' }} />
+                <button className="icon-btn" aria-label="Quitar platillo" onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}><Icon name="x" size={16} /></button>
               </div>
             ))}
-            <button className="btn ghost" onClick={() => setRows((rs) => [...rs, { name: '', quantity: 1, price: '' }])}>+ Agregar platillo</button>
+            <button className="btn ghost small" onClick={() => setRows((rs) => [...rs, { name: '', quantity: 1, price: '' }])}><Icon name="plus" size={16} /> Agregar platillo</button>
+            <div className="dash" />
+            {!restaurant && tipCents > 0 && (
+              <>
+                <div className="line small"><span className="muted">Subtotal</span><span>{formatCents(subtotal)}</span></div>
+                <div className="line small"><span className="muted">Propina {tip}%</span><span>+ {formatCents(tipCents)}</span></div>
+              </>
+            )}
+            <div className="line" style={{ alignItems: 'baseline' }}>
+              <span style={{ fontWeight: 700 }}>{restaurant ? 'Consumo' : 'Total'}</span>
+              <span style={{ fontFamily: 'var(--font-title)', fontWeight: 800, fontSize: '1.6rem' }}>{formatCents(restaurant ? subtotal : total)}</span>
+            </div>
+            {restaurant && <p className="small muted" style={{ margin: 0 }}>Cada comensal elige su propina al pagar.</p>}
           </div>
 
           {restaurant ? (
-            <div className="card stack">
+            <div className="card stack rise">
               <div>
                 <label htmlFor="mesa">Mesa</label>
                 <input id="mesa" placeholder="4" value={table} onChange={(e) => setTable(e.target.value.slice(0, 20))} />
@@ -187,48 +183,33 @@ export default function NuevaCuenta() {
               </p>
             </div>
           ) : (
-          <div className="card stack">
-            <div>
-              <label>¿Cuándo pagas la cuenta?</label>
-              <div className="stack" role="radiogroup" aria-label="Cuándo pagas la cuenta">
-                <button className="chip" style={{ textAlign: 'left' }} aria-pressed={organizerPays === 'before'} onClick={() => setOrganizerPays('before')}>
-                  💳 Ya pagué / voy a pagar con mi tarjeta y cobro después
-                </button>
-                <button className="chip" style={{ textAlign: 'left' }} aria-pressed={organizerPays === 'after'} onClick={() => setOrganizerPays('after')}>
-                  ⏳ Espero a que todos paguen y luego pago
-                </button>
+            <div className="card stack rise">
+              <div>
+                <label htmlFor="name">Tu nombre</label>
+                <input id="name" placeholder="Yazmin" value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div>
+                <label htmlFor="title">¿Dónde fue? <span className="muted" style={{ fontWeight: 500 }}>(opcional)</span></label>
+                <input id="title" placeholder="Tacos El Güero" value={title} onChange={(e) => setTitle(e.target.value)} />
+              </div>
+              <div>
+                <label>Propina</label>
+                <TipPicker value={tip} onChange={setTip} suggested={15} />
+                <p className="small muted" style={{ marginTop: 6 }}>Se reparte según lo que consumió cada quien.</p>
+              </div>
+              <div>
+                <label>¿Cuándo pagas tú la cuenta?</label>
+                <div className="seg" role="radiogroup" aria-label="Cuándo pagas la cuenta">
+                  <button aria-pressed={organizerPays === 'before'} onClick={() => setOrganizerPays('before')}>
+                    <Icon name="card" size={18} /><span><b>Ya pagué</b><small>y les cobro después</small></span>
+                  </button>
+                  <button aria-pressed={organizerPays === 'after'} onClick={() => setOrganizerPays('after')}>
+                    <Icon name="clock" size={18} /><span><b>Al final</b><small>junto todo y pago</small></span>
+                  </button>
+                </div>
               </div>
             </div>
-            <div>
-              <label>Propina (voluntaria)</label>
-              <TipPicker value={tip} onChange={setTip} suggested={15} />
-              <p className="small muted" style={{ marginTop: 6 }}>Se reparte según lo que consumió cada quien.</p>
-            </div>
-            <div>
-              <label htmlFor="title">¿Dónde fue?</label>
-              <input id="title" placeholder="Tacos El Güero" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="name">Tu nombre</label>
-              <input id="name" placeholder="Yazmin" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-          </div>
           )}
-
-          <div className="card">
-            {!restaurant && tipCents > 0 && (
-              <>
-                <div className="row between small"><span className="muted">Subtotal</span><span>{formatCents(subtotal)}</span></div>
-                <div className="row between small"><span className="muted">Propina {tip}%</span><span>+ {formatCents(tipCents)}</span></div>
-                <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '8px 0' }} />
-              </>
-            )}
-            <div className="row between">
-              <span className="muted">{restaurant ? 'Total de la mesa (sin propina)' : tipCents > 0 ? 'Total' : 'Total (sin propina)'}</span>
-              <strong className="big-number" style={{ fontSize: '1.6rem' }}>{formatCents(restaurant ? subtotal : total)}</strong>
-            </div>
-            {restaurant && <p className="small muted" style={{ margin: '6px 0 0' }}>Cada comensal elige su propina al pagar.</p>}
-          </div>
         </>
       )}
 
@@ -237,7 +218,7 @@ export default function NuevaCuenta() {
       {rows.length > 0 && (
         <div className="sticky-bottom">
           <button className="btn" disabled={saving} onClick={create}>
-            {saving ? 'Creando…' : restaurant ? `Abrir cuenta de la mesa ${table}` : 'Crear vaquita y compartir'}
+            {saving ? 'Creando…' : restaurant ? `Abrir la mesa ${table}` : 'Crear y compartir con la mesa'} {!saving && <Icon name="arrow" />}
           </button>
           {missing && <p className={`small center ${nudge ? 'error' : 'muted'}`} role={nudge ? 'alert' : undefined} style={{ margin: '6px auto 0' }}>{missing}</p>}
         </div>

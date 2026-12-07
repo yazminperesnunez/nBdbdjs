@@ -9,6 +9,8 @@ import { newlyPaid, playCoin, playQuack, unlockAudio, vibrate } from '@/lib/noti
 import { isPunctual, tableTips } from '@/lib/quack';
 import { saveHistory } from '@/lib/history';
 import PaidCelebration from './PaidCelebration';
+import Icon, { Avatar, AvatarStack } from './Icon';
+import Duck3D from './Duck3D';
 import type { Claim, Item, Participant, Vaquita } from '@/lib/types';
 import ProgressCard from './ProgressCard';
 import TipPicker from './TipPicker';
@@ -112,7 +114,7 @@ export default function VaquitaView({ id }: { id: string }) {
     const changes = admin ? newlyPaid(prevParticipants.current, data.participants) : [];
     prevParticipants.current = data.participants;
     if (changes.length === 0) return;
-    const added = changes.map((c) => ({ key: `${c.id}-${Date.now()}`, text: `💸 ${c.name} te pagó ${formatCents(c.amountCents)}` }));
+    const added = changes.map((c) => ({ key: `${c.id}-${Date.now()}`, text: `${c.name} te pagó ${formatCents(c.amountCents)}` }));
     setToasts((t) => [...t, ...added]);
     playCoin();
     vibrate(100);
@@ -160,7 +162,17 @@ export default function VaquitaView({ id }: { id: string }) {
   if (notFound) {
     return <main className="center"><h1>No encontramos esta vaquita</h1><Link href="/" className="btn">Ir al inicio</Link></main>;
   }
-  if (!data) return <main className="center muted" style={{ paddingTop: 80 }}>Cargando…</main>;
+  if (!data) {
+    return (
+      <main aria-busy="true">
+        <div className="skeleton" style={{ height: 14, width: '40%', marginTop: 8 }} />
+        <div className="skeleton" style={{ height: 34, width: '70%', margin: '12px 0 18px' }} />
+        <div className="skeleton" style={{ height: 120, borderRadius: 18 }} />
+        <div className="skeleton" style={{ height: 64, borderRadius: 14, marginTop: 12 }} />
+        <div className="skeleton" style={{ height: 64, borderRadius: 14, marginTop: 10 }} />
+      </main>
+    );
+  }
 
   const { vaquita, items, participants, claims } = data;
   const mine = participants.find((p) => p.id === me) ?? null;
@@ -173,10 +185,14 @@ export default function VaquitaView({ id }: { id: string }) {
           {toasts.map((t) => <div key={t.key} className="toast">{t.text}</div>)}
         </div>
       )}
-      <p className="small muted" style={{ margin: 0 }}>
-        {vaquita.mode === 'restaurant' ? `🍽️ ${vaquita.organizer_name} · pagas directo al restaurante` : `${vaquita.kind === 'renta' ? '🏠 Renta' : '🧾 Cuenta'} · organiza ${vaquita.organizer_name}`}
-      </p>
-      <h1>{vaquita.title}</h1>
+      <div className="row between" style={{ marginTop: 4 }}>
+        <p className="small muted row" style={{ margin: 0, gap: 6 }}>
+          <Icon name={vaquita.mode === 'restaurant' ? 'store' : vaquita.kind === 'renta' ? 'home' : 'receipt'} size={16} />
+          {vaquita.mode === 'restaurant' ? `${vaquita.organizer_name} · pagas directo al restaurante` : `${vaquita.kind === 'renta' ? 'Renta' : 'Cuenta'} · organiza ${vaquita.organizer_name}`}
+        </p>
+        <AvatarStack names={participants.map((p) => p.name)} size={26} max={4} />
+      </div>
+      <h1 style={{ fontSize: '1.9rem' }}>{vaquita.title}</h1>
 
       <ProgressCard vaquita={vaquita} items={items} participants={participants} claims={claims} isAdmin={isAdmin} />
 
@@ -215,11 +231,11 @@ export default function VaquitaView({ id }: { id: string }) {
       )}
 
       <div className="card">
-        <h2>Quiénes</h2>
+        <h2>Quiénes <span className="muted small" style={{ fontWeight: 500 }}>· {participants.length}</span></h2>
         <ul className="people">
           {participants.map((p) => (
             <li key={p.id} style={{ flexWrap: 'wrap' }}>
-              <span>{p.name}{p.id === me ? ' (tú)' : ''}{p.is_organizer ? ' · organiza' : ''}</span>
+              <span className="row" style={{ gap: 10 }}><Avatar name={p.name} size={32} /><span>{p.name}{p.id === me ? ' (tú)' : ''}{p.is_organizer ? <span className="muted small"> · organiza</span> : ''}</span></span>
               <span className="row">
                 {p.amount_cents !== null && <span className="small">{formatCents(p.amount_cents)}</span>}
                 {isPunctual(p, vaquita.closed_at) && <span className="badge punctual" title="Pagó en menos de 10 minutos">⏱️ Puntual</span>}
@@ -231,7 +247,7 @@ export default function VaquitaView({ id }: { id: string }) {
                 <div style={{ width: '100%', textAlign: 'right' }}>
                   <a className="small" target="_blank" rel="noreferrer"
                     href={`https://wa.me/?text=${encodeURIComponent(`${p.name}, te toca poner ${formatCents((p.amount_cents ?? 0) - (p.paid_cents ?? 0))} de ${vaquita.title} 🦆 Liquida aquí en 10 seg sin hacerte pato: ${typeof window !== 'undefined' ? window.location.origin : ''}/v/${id}`)}`}>
-                    🦆 Recordarle por WhatsApp
+                    <span className="row" style={{ gap: 4, justifyContent: 'flex-end' }}><Icon name="chat" size={15} /> Recordarle por WhatsApp</span>
                   </a>
                 </div>
               )}
@@ -324,10 +340,12 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
 
   if (!mine && !staff) {
     return (
-      <div className="card stack">
-        <h2>Únete para marcar lo que pediste</h2>
-        <input placeholder="Tu nombre" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && join()} />
-        <button className="btn" disabled={busy || !name.trim()} onClick={join}>Entrar</button>
+      <div className="card stack center rise">
+        <Duck3D mood="idle" size={140} />
+        <h2 style={{ margin: 0 }}>¿Cómo te llamas?</h2>
+        <p className="small muted" style={{ margin: 0 }}>Para que la mesa sepa qué marcaste tú.</p>
+        <input placeholder="Tu nombre" value={name} autoComplete="given-name" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && join()} />
+        <button className="btn" disabled={busy || !name.trim()} onClick={join}>Entrar a la mesa <Icon name="arrow" /></button>
         {error && <p className="error">{error}</p>}
       </div>
     );
@@ -445,8 +463,10 @@ function WhoAreYou({ participants, onChoose }: { participants: Participant[]; on
     <div className="card stack">
       <h2>¿Quién eres?</h2>
       {pending.map((p) => (
-        <button key={p.id} className="btn secondary" disabled={p.claimed} onClick={() => onChoose(p.id)}>
-          {p.name} · {formatCents(p.amount_cents ?? 0)}{p.claimed ? ' · ya entró desde su celular' : ''}
+        <button key={p.id} className="action" disabled={p.claimed} onClick={() => onChoose(p.id)} style={p.claimed ? { opacity: 0.55 } : undefined}>
+          <Avatar name={p.name} size={40} />
+          <span><span className="t">{p.name}</span><span className="d">{p.claimed ? 'Ya entró desde su celular' : `Le toca ${formatCents(p.amount_cents ?? 0)}`}</span></span>
+          {!p.claimed && <Icon name="chevron" className="go" />}
         </button>
       ))}
     </div>

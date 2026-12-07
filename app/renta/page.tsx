@@ -78,7 +78,7 @@ export default function Renta() {
       <div className="card stack">
         <label className="row" style={{ gap: 12, margin: 0, fontWeight: 600 }}>
           <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} style={{ width: 22, minHeight: 22 }} />
-          🔁 Que se cobre sola cada mes
+          Que se cobre sola cada mes
         </label>
         {recurring && (
           <>

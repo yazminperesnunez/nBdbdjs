@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { creds, post } from '@/lib/client';
 import { formatCents } from '@/lib/money';
+import Icon, { AvatarStack } from './Icon';
 import type { Claim, Item, Participant } from '@/lib/types';
 
 export default function ItemPicker({ vaquitaId, items, participants, claims, me, onChange, readOnly = false }: {
@@ -25,8 +26,9 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
 
   return (
     <div className="card">
-      <h2>{readOnly ? 'Lo que marcaste' : 'Toca lo que pediste'}</h2>
-      {!readOnly && <p className="small muted">Si lo compartieron, márquenlo varios y se divide entre ustedes.</p>}
+      <div className="row between"><h2 style={{ margin: 0 }}>{readOnly ? 'Lo que marcaste' : 'Toca lo que pediste'}</h2>
+        <span className="small muted">{items.filter((i) => claims.some((c) => c.item_id === i.id && c.participant_id === me.id)).length} de {items.length}</span></div>
+      {!readOnly && <p className="small muted" style={{ margin: '4px 0 8px' }}>¿Lo compartieron? Márquenlo varios y se divide solo.</p>}
       {items.map((item) => {
         const itemClaims = claims.filter((c) => c.item_id === item.id);
         const myClaim = itemClaims.find((c) => c.participant_id === me.id);
@@ -42,18 +44,19 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
               onClick={() => setWeight(item.id, myClaim ? 0 : 1)}
               aria-pressed={Boolean(myClaim)}
             >
-              <span className="check" aria-hidden>{myClaim ? '✓' : ''}</span>
+              <span className="check" aria-hidden>{myClaim ? <Icon name="check" size={16} stroke={3} /> : null}</span>
               <span className="grow">
                 <span style={{ display: 'block', fontWeight: 600 }}>{item.quantity > 1 ? `${item.quantity}× ` : ''}{item.name}</span>
                 {paidNames.length > 0 && (
-                  <span className="who" style={{ display: 'block' }}>🔒 {joinNames(paidNames)} ya {paidNames.length > 1 ? 'pagaron' : 'pagó'} su parte</span>
+                  <span className="who" style={{ display: 'block' }}>✓ {joinNames(paidNames)} ya {paidNames.length > 1 ? 'pagaron' : 'pagó'} su parte</span>
                 )}
                 {frozenNames.length > 0 && (
                   <span className="who" style={{ display: 'block' }}>🔒 {joinNames(frozenNames)} ya {frozenNames.length > 1 ? 'apartaron' : 'apartó'} su parte</span>
                 )}
                 {itemClaims.length > 0 && (
-                  <span className="who">
-                    {itemClaims.map((c) => `${nameOf(c.participant_id)}${Number(c.weight) > 1 ? ` ×${c.weight}` : ''}`).join(', ')}
+                  <span className="who row" style={{ gap: 6, marginTop: 4 }}>
+                    <AvatarStack names={itemClaims.map((c) => nameOf(c.participant_id))} size={20} max={4} />
+                    <span>{itemClaims.map((c) => `${nameOf(c.participant_id).split(' ')[0]}${Number(c.weight) > 1 ? ` ×${c.weight}` : ''}`).join(', ')}</span>
                   </span>
                 )}
                 {myClaim && itemClaims.length > 1 && (
@@ -67,9 +70,9 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
             {myClaim && item.quantity > 1 && !readOnly && (
               <div className="row small muted" style={{ justifyContent: 'flex-end', margin: '-4px 4px 8px' }}>
                 <span>¿Cuántos fueron tuyos?</span>
-                <button className="icon-btn" aria-label="Menos" disabled={weight <= 1} onClick={() => setWeight(item.id, weight - 1)}>−</button>
+                <button className="icon-btn" aria-label="Menos" disabled={weight <= 1} onClick={() => setWeight(item.id, weight - 1)}><Icon name="minus" size={16} /></button>
                 <strong>{weight}</strong>
-                <button className="icon-btn" aria-label="Más" disabled={weight >= item.quantity} onClick={() => setWeight(item.id, weight + 1)}>+</button>
+                <button className="icon-btn" aria-label="Más" disabled={weight >= item.quantity} onClick={() => setWeight(item.id, weight + 1)}><Icon name="plus" size={16} /></button>
               </div>
             )}
           </div>

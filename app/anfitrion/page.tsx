@@ -1,5 +1,6 @@
 'use client';
 
+import Icon from '@/components/Icon';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -131,7 +132,7 @@ export default function Anfitrion() {
     return (
       <main>
         <div className="hero center">
-          <div className="logo" aria-hidden>🏠</div>
+          <span className="ico-chip" style={{ width: 64, height: 64, borderRadius: 20, margin: '0 auto' }}><Icon name="users" size={30} /></span>
           <h1>Cuenta de anfitrión</h1>
           <p className="muted">Organiza vaquitas y recibe el dinero directo en tu cuenta. Tu CLABE se guarda una sola vez.</p>
         </div>
@@ -143,8 +144,8 @@ export default function Anfitrion() {
           {mode === 'register' && (
             <>
               <div className="chips" role="radiogroup" aria-label="Tipo de anfitrión">
-                <button className="chip" aria-pressed={kind === 'person'} onClick={() => setKind('person')}>🙋 Persona</button>
-                <button className="chip" aria-pressed={kind === 'restaurant'} onClick={() => setKind('restaurant')}>🍽️ Restaurante</button>
+                <button className="chip" aria-pressed={kind === 'person'} onClick={() => setKind('person')}>Persona</button>
+                <button className="chip" aria-pressed={kind === 'restaurant'} onClick={() => setKind('restaurant')}>Restaurante</button>
               </div>
               <p className="small muted" style={{ margin: 0 }}>
                 {kind === 'restaurant'
@@ -185,7 +186,7 @@ export default function Anfitrion() {
   const isRestaurant = host.kind === 'restaurant';
   return (
     <main>
-      <p className="small muted" style={{ margin: 0 }}>{isRestaurant ? '🍽️ Restaurante' : 'Anfitrión'} · ···{host.phoneLast4}</p>
+      <p className="small muted" style={{ margin: 0 }}>{isRestaurant ? 'Restaurante' : 'Anfitrión'} · ···{host.phoneLast4}</p>
       <h1>Hola, {host.name}</h1>
 
       {linkId && !linked && (
@@ -242,7 +243,7 @@ export default function Anfitrion() {
         <>
           <div className="stack">
             {host.clabeLast4 || host.canReceive
-              ? <Link href="/nueva" className="btn">🧾 Abrir cuenta de una mesa</Link>
+              ? <Link href="/nueva" className="btn"><Icon name="receipt" /> Abrir cuenta de una mesa</Link>
               : <p className="notice small center" style={{ margin: 0 }}>Guarda tu CLABE arriba para poder abrir mesas: ahí llega el dinero.</p>}
           </div>
           <div className="card stack">
@@ -256,13 +257,13 @@ export default function Anfitrion() {
                 onChange={(e) => setTables(e.target.value.replace(/\D/g, '').slice(0, 3))} style={{ width: 100 }} />
               <button className="btn secondary" style={{ width: 'auto' }} disabled={busy || !tables} onClick={saveTables}>OK</button>
             </div>
-            {host.tablesCount > 0 && <Link className="btn ghost" href="/anfitrion/mesas">🖨️ Imprimir QR de las mesas</Link>}
+            {host.tablesCount > 0 && <Link className="btn ghost" href="/anfitrion/mesas"><Icon name="qr" size={18} /> Imprimir QR de las mesas</Link>}
           </div>
         </>
       ) : (
         <div className="stack">
-          <Link href="/nueva" className="btn">📸 Nueva cuenta para dividir</Link>
-          <Link href="/renta" className="btn secondary">🏠 Nueva renta</Link>
+          <Link href="/nueva" className="btn"><Icon name="camera" /> Nueva cuenta para dividir</Link>
+          <Link href="/renta" className="btn secondary"><Icon name="home" /> Nueva renta</Link>
         </div>
       )}
 
@@ -273,7 +274,7 @@ export default function Anfitrion() {
             {vaquitas.map((v) => (
               <li key={v.id}>
                 <button className="btn ghost" style={{ padding: 0, minHeight: 0, textAlign: 'left' }} onClick={() => openVaquita(v)}>
-                  {v.mode === 'restaurant' ? '🍽️' : v.kind === 'renta' ? '🏠' : '🧾'} {v.title}
+                  <span className="row" style={{ gap: 8 }}><Icon name={v.mode === 'restaurant' ? 'store' : v.kind === 'renta' ? 'home' : 'receipt'} size={18} /> {v.title}</span>
                 </button>
                 <span className="row small">
                   {v.total_cents > 0 && <span>{formatCents(v.total_cents)}</span>}

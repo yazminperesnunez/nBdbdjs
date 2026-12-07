@@ -32,7 +32,7 @@ export default function MesasQr() {
         <h1>QR de las mesas</h1>
         <p className="muted">Imprímelos y pega cada uno en su mesa. Siempre abren la cuenta abierta de esa mesa.</p>
         <div className="row">
-          <button className="btn" onClick={() => window.print()}>🖨️ Imprimir</button>
+          <button className="btn" onClick={() => window.print()}>Imprimir</button>
           <Link className="btn secondary" href="/anfitrion">Volver</Link>
         </div>
       </div>

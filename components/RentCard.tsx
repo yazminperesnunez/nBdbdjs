@@ -53,7 +53,7 @@ export function RentAdminCard({ vaquitaId, adminToken, currentId }: { vaquitaId:
   return (
     <div className="card stack">
       <div className="row between">
-        <h2 style={{ margin: 0 }}>🔁 Se cobra sola cada mes</h2>
+        <h2 style={{ margin: 0 }}>Se cobra sola cada mes</h2>
         <span className={`badge ${info.active ? 'paid' : ''}`}>{info.active ? `día ${info.dayOfMonth}` : 'en pausa'}</span>
       </div>
       {info.active && info.nextCharge && <p className="small muted" style={{ margin: 0 }}>Próximo cobro: {info.nextCharge}.</p>}
@@ -111,7 +111,7 @@ export function RentRoommateInfo({ vaquitaId, participantId }: { vaquitaId: stri
   if (!info || !info.active) return null;
   return (
     <p className="small muted center">
-      🔁 Esta renta se cobra el día {info.dayOfMonth} de cada mes.{' '}
+      Esta renta se cobra el día {info.dayOfMonth} de cada mes.{' '}
       {info.myAuto ? <>Tienes cobro automático. <button className="btn ghost small" style={{ display: 'inline', padding: 0, minHeight: 0 }} onClick={optOut}>Apagarlo</button></> : null}
     </p>
   );
