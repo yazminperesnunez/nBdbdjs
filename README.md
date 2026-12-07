@@ -57,6 +57,15 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 - Botón **"Cobrar el siguiente mes ahora"** para el organizador (y para grabar el demo sin esperar al día 1).
 - Migración: `supabase/migrations/20261203_renta_recurrente.sql`.
 
+## Cuentas de anfitrión (para que cualquiera la use)
+
+- Cualquiera se registra en **/anfitrion** con su **celular y un PIN de 6 dígitos** (el PIN se guarda con hash scrypt; 5 intentos fallidos bloquean 15 min). Sesión en cookie httpOnly.
+- Guarda su **CLABE una sola vez**: se registra en pey y sirve para todas sus vaquitas (y para todos los meses de su renta). Banxico la activa en hasta 5 días hábiles; el aviso `bank.account.updated` actualiza su estado.
+- Las vaquitas que crea con sesión cobran a su CLABE. Una vaquita sin anfitrión puede dividir, pero **no cobra** hasta que su organizador la conecte a su cuenta.
+- La cuenta por defecto (`PEY_DEFAULT_BANK_ACCOUNT_ID`) solo la usa el anfitrión marcado `is_owner = true`: el dinero de un desconocido nunca llega a otra persona.
+- Desde cualquier celular, el anfitrión ve y administra **Mis vaquitas**.
+- Migración: `supabase/migrations/20261207_anfitriones.sql`.
+
 ## Ponerlo a correr (15 minutos)
 
 ### 1. Requisitos

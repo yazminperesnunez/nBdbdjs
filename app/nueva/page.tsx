@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import HostBanner from '@/components/HostBanner';
 import { adminKey, downscaleImage, meKey, post, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { readReceiptOnDevice } from '@/lib/ocr';
@@ -101,6 +102,7 @@ export default function NuevaCuenta() {
     <main>
       <h1>Dividir una cuenta</h1>
       <p className="muted">Paga como siempre y luego toma foto del ticket.</p>
+      <HostBanner />
 
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(e) => onPhoto(e.target.files?.[0])} />

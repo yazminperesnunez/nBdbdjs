@@ -24,6 +24,7 @@ export default function Home() {
         </ol>
       </div>
       <p className="center small muted">Tus amigos no necesitan instalar nada.</p>
+      <p className="center small"><Link href="/anfitrion">🏠 Soy anfitrión: mi cuenta y mis vaquitas</Link></p>
     </main>
   );
 }

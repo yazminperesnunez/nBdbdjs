@@ -44,6 +44,9 @@ export async function POST(req: Request): Promise<Response> {
         break;
       }
       case 'bank.account.updated':
+        // Banxico activó (o rechazó) la CLABE de un anfitrión.
+        await db().from('hosts').update({ codi_status: event.codiStatus }).eq('bank_account_id', event.bankAccountId);
+        break;
       case 'payment_link.status_updated':
         // No usamos links de pago (no aceptan bankAccountId); la activación de cuenta se consulta en la UI.
         break;

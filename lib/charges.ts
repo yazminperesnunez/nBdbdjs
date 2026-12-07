@@ -5,6 +5,7 @@ import { HttpError } from './http';
 import { numRef } from './ids';
 import { pey, PeyError } from './pey';
 import { getSecrets } from './vaquitas';
+import { receivingAccountFor } from './hosts';
 
 export interface ChargeRequest {
   vaquitaId: string;
@@ -48,9 +49,10 @@ export async function createCodiCharge(req: ChargeRequest): Promise<ChargeResult
     return { chargeId: charge.id, method: req.method, demo: true, expiresInSec: expiration };
   }
 
+  // Solo se cobra a la CLABE propia de quien organiza (nunca a la cuenta de otra persona).
   const secrets = await getSecrets(req.vaquitaId);
-  const bankAccountId = secrets.bank_account_id ?? env.peyDefaultBankAccountId;
-  if (!bankAccountId) throw new HttpError(400, 'El organizador todavía no tiene una cuenta para recibir.');
+  const bankAccountId = await receivingAccountFor(secrets);
+  if (!bankAccountId) throw new HttpError(400, 'Quien organiza todavía no registra su cuenta para recibir. Pídele que entre como anfitrión y guarde su CLABE.');
 
   const { data: charge, error } = await db().from('charges').insert({
     participant_id: req.participantId, vaquita_id: req.vaquitaId, kind: req.method, amount_cents: req.amountCents, num_ref: ref,

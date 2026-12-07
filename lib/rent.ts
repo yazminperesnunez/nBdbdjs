@@ -123,6 +123,7 @@ export async function runRentPeriod(scheduleId: string, period: string, opts: { 
     // Mismo token de organizador y misma cuenta para recibir que la renta original.
     const { error: e4 } = await db().from('vaquita_secrets').insert({
       vaquita_id: newId, admin_token: secrets.admin_token, bank_account_id: secrets.bank_account_id, clabe_last4: secrets.clabe_last4,
+      host_id: secrets.host_id ?? null,
     });
     if (e4) throw e4;
     const { data: participants, error: e5 } = await db().from('participants').insert(members.map((m) => {

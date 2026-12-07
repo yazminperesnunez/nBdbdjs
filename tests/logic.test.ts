@@ -12,6 +12,7 @@ import { isPhoneNotCodi } from '../lib/pey-errors.ts';
 import { newlyPaid } from '../lib/notify.ts';
 import { buildComprobante, comprobanteText } from '../lib/comprobante.ts';
 import { isDue, mxDate, monthLabel, nextChargeLabel, nextPeriod, periodOf } from '../lib/rent-dates.ts';
+import { hashPin, verifyPin, isValidPin, isValidPhone, readCookie, sessionCookie, hashToken, newSessionToken, HOST_COOKIE } from '../lib/host-auth.ts';
 
 test('pey: teléfono sin CoDi se detecta por tipo + mensaje', () => {
   assert.equal(isPhoneNotCodi({ type: 'CREATE_CODI_PN_ERROR', message: 'El teléfono no está registrado en Banxico.' }), true);
@@ -351,4 +352,27 @@ test('renta mensual: fechas en hora de CDMX, cambio de año y cuándo toca cobra
 
   assert.equal(nextChargeLabel(1, '2027-01', jan5), 'el 1 de febrero');
   assert.equal(nextChargeLabel(10, '2026-12', jan5), 'el 10 de enero');
+});
+
+test('anfitrión: PIN con hash, PINs fáciles rechazados y cookie de sesión', () => {
+  const stored = hashPin('482915');
+  assert.match(stored, /^scrypt\$/);
+  assert.equal(stored.includes('482915'), false);
+  assert.equal(verifyPin('482915', stored), true);
+  assert.equal(verifyPin('482916', stored), false);
+  assert.equal(verifyPin('482915', 'basura'), false);
+  assert.notEqual(hashPin('482915'), stored); // sal distinta cada vez
+
+  for (const bad of ['123456', '111111', '12345', 'abcdef', '0000000']) assert.equal(isValidPin(bad), false, bad);
+  assert.equal(isValidPin('739204'), true);
+  assert.equal(isValidPhone('8112345678'), true);
+  assert.equal(isValidPhone('81123'), false);
+
+  const token = newSessionToken();
+  const cookie = sessionCookie(token, true);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.equal(readCookie(`otra=1; ${HOST_COOKIE}=${encodeURIComponent(token)}; x=2`), token);
+  assert.equal(readCookie('otra=1'), null);
+  assert.notEqual(hashToken(token), token);
 });

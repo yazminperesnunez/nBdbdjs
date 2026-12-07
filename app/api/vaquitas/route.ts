@@ -3,6 +3,7 @@ import { handle, HttpError, json, readJson } from '@/lib/http';
 import { adminToken, shortId } from '@/lib/ids';
 import { splitEqually } from '@/lib/split';
 import { createRentSchedule } from '@/lib/rent';
+import { currentHost } from '@/lib/hosts';
 import type { ReceiptItem } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -25,6 +26,7 @@ const clean = (s: unknown, max = 60) => (typeof s === 'string' ? s.trim().slice(
 
 export const POST = handle(async (req: Request) => {
   const body = await readJson<CreateBody>(req);
+  const host = await currentHost(req); // si hay anfitrión con sesión, la vaquita cobra a su CLABE
   const organizerName = clean(body.organizerName, 40);
   if (!organizerName) throw new HttpError(400, 'Escribe tu nombre.');
   if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
@@ -39,7 +41,7 @@ export const POST = handle(async (req: Request) => {
 
     const organizerPays = body.organizerPays === 'after' ? 'after' : 'before';
     await insert('vaquitas', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip, organizer_pays: organizerPays });
-    await insert('vaquita_secrets', { vaquita_id: id, admin_token: token });
+    await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host?.id ?? null });
     await insert('items', items.map((i, position) => ({
       vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
       line_total_cents: i.lineTotalCents, position,
@@ -74,7 +76,7 @@ export const POST = handle(async (req: Request) => {
     id, kind: 'renta', title: clean(body.title) || 'Renta del mes', organizer_name: organizerName,
     status: 'collecting', total_cents: rent.totalCents, closed_at: now,
   });
-  await insert('vaquita_secrets', { vaquita_id: id, admin_token: token });
+  await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host?.id ?? null });
   const inserted = await insert('participants', people.map((p, i) => ({
     vaquita_id: id, name: p.name, is_organizer: p.is_organizer, amount_cents: amounts[i],
     status: p.is_organizer || amounts[i] === 0 ? 'paid' : 'pending',

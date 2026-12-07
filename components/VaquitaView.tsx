@@ -12,7 +12,7 @@ import ProgressCard from './ProgressCard';
 import ItemPicker from './ItemPicker';
 import PayPanel from './PayPanel';
 import ShareCard from './ShareCard';
-import BankAccountPanel from './BankAccountPanel';
+import ReceivingPanel from './ReceivingPanel';
 import CompleteCard from './CompleteCard';
 import ComprobanteCard from './ComprobanteCard';
 import { RentAdminCard, RentRoommateInfo } from './RentCard';
@@ -165,7 +165,7 @@ export default function VaquitaView({ id }: { id: string }) {
       {isAdmin && vaquita.status !== 'complete' && (
         <>
           <ShareCard vaquita={vaquita} />
-          <BankAccountPanel vaquitaId={id} adminToken={admin!} />
+          <ReceivingPanel vaquitaId={id} adminToken={admin!} />
         </>
       )}
 

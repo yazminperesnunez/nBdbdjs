@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import HostBanner from '@/components/HostBanner';
 import { adminKey, meKey, post, seriesAdminKey, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { splitEqually } from '@/lib/split';
@@ -43,6 +44,7 @@ export default function Renta() {
     <main>
       <h1>Cobrar la renta</h1>
       <p className="muted">Cada roomie paga su parte con CoDi y te llega directo a tu cuenta.</p>
+      <HostBanner />
 
       <div className="card stack">
         <div>

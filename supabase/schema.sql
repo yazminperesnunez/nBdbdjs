@@ -4,6 +4,31 @@
 
 create extension if not exists pgcrypto;
 
+-- ───────────────────────── Anfitriones ─────────────────────────
+create table if not exists hosts (
+  id               uuid primary key default gen_random_uuid(),
+  name             text not null,
+  phone            text not null unique check (phone ~ '^[0-9]{10}$'),
+  pin_hash         text not null,                          -- scrypt; el PIN nunca se guarda
+  bank_account_id  text,                                   -- cuenta registrada en pey (modelo A)
+  clabe_last4      text,                                   -- la CLABE completa vive en pey
+  account_holder   text,
+  codi_status      text,                                   -- PENDING | PROCESSING | ACTIVE | ERROR
+  is_owner         boolean not null default false,         -- solo la dueña de la app puede usar la cuenta por defecto
+  failed_logins    integer not null default 0,
+  locked_until     timestamptz,
+  created_at       timestamptz not null default now()
+);
+create index if not exists hosts_bank_account_idx on hosts(bank_account_id);
+
+create table if not exists host_sessions (
+  token_hash   text primary key,                           -- sha256 del token; el token solo vive en la cookie
+  host_id      uuid not null references hosts(id) on delete cascade,
+  created_at   timestamptz not null default now()
+);
+create index if not exists host_sessions_host_idx on host_sessions(host_id);
+
+
 -- ───────────────────────── Vaquitas ─────────────────────────
 create table if not exists vaquitas (
   id              text primary key,                       -- slug corto que va en la URL
@@ -26,8 +51,10 @@ create table if not exists vaquita_secrets (
   vaquita_id      text primary key references vaquitas(id) on delete cascade,
   admin_token     text not null,
   bank_account_id text,                                    -- ULID de pey (cuenta CLABE del organizador)
-  clabe_last4     text
+  clabe_last4     text,
+  host_id         uuid references hosts(id) on delete set null -- anfitrión que recibe el dinero
 );
+create index if not exists vaquita_secrets_host_idx on vaquita_secrets(host_id);
 
 -- Platillos del ticket
 create table if not exists items (
@@ -268,6 +295,8 @@ alter table pey_transactions   enable row level security;
 alter table pey_webhook_events enable row level security;
 alter table rent_schedules     enable row level security;
 alter table rent_members       enable row level security;
+alter table hosts              enable row level security;
+alter table host_sessions      enable row level security;
 
 -- Quien tiene el link de la vaquita puede verla (los IDs son aleatorios).
 drop policy if exists "lectura publica" on vaquitas;
@@ -278,7 +307,7 @@ drop policy if exists "lectura publica" on participants;
 create policy "lectura publica" on participants for select using (true);
 drop policy if exists "lectura publica" on claims;
 create policy "lectura publica" on claims       for select using (true);
--- vaquita_secrets, charges, pey_transactions, pey_webhook_events, rent_schedules y rent_members: sin políticas = solo service role.
+-- vaquita_secrets, charges, pey_transactions, pey_webhook_events, rent_schedules, rent_members, hosts y host_sessions: sin políticas = solo service role.
 
 revoke execute on function record_payment from public, anon, authenticated;
 

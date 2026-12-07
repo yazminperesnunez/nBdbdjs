@@ -15,7 +15,7 @@ export async function getVaquita(id: string): Promise<Vaquita> {
 export async function getSecrets(id: string) {
   const { data, error } = await db().from('vaquita_secrets').select('*').eq('vaquita_id', id).single();
   if (error) throw error;
-  return data as { vaquita_id: string; admin_token: string; bank_account_id: string | null; clabe_last4: string | null };
+  return data as { vaquita_id: string; admin_token: string; bank_account_id: string | null; clabe_last4: string | null; host_id: string | null };
 }
 
 export async function assertAdmin(id: string, token: unknown) {
