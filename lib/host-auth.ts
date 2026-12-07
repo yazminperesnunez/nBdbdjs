@@ -3,12 +3,15 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export const HOST_COOKIE = 'vaquita_host';
-export const SESSION_DAYS = 180;
+export const SESSION_DAYS = 30; // también vence del lado del servidor (host_sessions.expires_at)
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
 
 export const isValidPhone = (s: string) => /^[0-9]{10}$/.test(s);
 export const isValidPin = (s: string) => /^[0-9]{6}$/.test(s) && !/^(\d)\1{5}$/.test(s) && !['123456', '654321', '012345'].includes(s);
+
+/** Hash fijo para comparar aunque el celular no exista (mismo tiempo de respuesta: no revela cuentas). */
+export const DUMMY_PIN_HASH = 'scrypt$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 export function hashPin(pin: string): string {
   const salt = randomBytes(16);

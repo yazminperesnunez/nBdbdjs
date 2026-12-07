@@ -9,6 +9,7 @@ import { formatCents } from '@/lib/money';
 
 interface Host {
   id: string; name: string; phoneLast4: string; clabeLast4: string | null; accountHolder: string | null;
+  pendingClabe?: { last4: string | null; appliesAt: string } | null;
   codiStatus: string | null; canReceive: boolean; kind: 'person' | 'restaurant'; slug: string | null; tablesCount: number;
 }
 interface MyVaquita { id: string; title: string; kind: string; mode?: string; table_label?: string | null; status: string; total_cents: number; created_at: string; adminToken: string }
@@ -38,6 +39,10 @@ export default function Anfitrion() {
   const [error, setError] = useState<string | null>(null);
   const [linkId, setLinkId] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
+  const [confirmPin, setConfirmPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [events, setEvents] = useState<HostEvent[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadVaquitas = useCallback(() => {
     fetch('/api/host/vaquitas').then((r) => (r.ok ? r.json() : { vaquitas: [] })).then((j) => setVaquitas(j.vaquitas ?? [])).catch(() => {});
@@ -47,7 +52,7 @@ export default function Anfitrion() {
     const q = new URLSearchParams(window.location.search);
     setLinkId(q.get('vincular'));
     if (q.get('tipo') === 'restaurante') setKind('restaurant');
-    fetch('/api/host/me').then((r) => r.json()).then((j) => setHost(j.host ?? null)).catch(() => setHost(null));
+    fetch('/api/host/me').then((r) => r.json()).then((j) => { setHost(j.host ?? null); setEvents(j.events ?? []); }).catch(() => setHost(null));
   }, []);
   useEffect(() => { if (host) loadVaquitas(); }, [host, loadVaquitas]);
 
@@ -62,8 +67,10 @@ export default function Anfitrion() {
   async function saveClabe() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ host: Host }>('/api/host/clabe', { clabe, holder });
-      setHost(r.host); setClabe('');
+      const hadClabe = !!host?.clabeLast4;
+      const r = await post<{ host: Host }>('/api/host/clabe', { clabe, holder, pin: confirmPin });
+      setHost(r.host); setClabe(''); setConfirmPin('');
+      if (hadClabe) setNotice('Cambio registrado. Por seguridad se aplica en 24 horas; mientras, sigues recibiendo en tu CLABE actual. Cerramos tu sesión en los demás celulares.');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -82,6 +89,29 @@ export default function Anfitrion() {
     setBusy(true); setError(null);
     try { const r = await post<{ host: Host }>('/api/host/tables', { count: Number(tables) }); setHost(r.host); setTables(''); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function cancelChange() {
+    setBusy(true); setError(null);
+    try {
+      const r = await fetch('/api/host/clabe', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: confirmPin }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? 'No se pudo cancelar.');
+      setHost(j.host); setConfirmPin(''); setNotice('Cancelado: tu CLABE no cambia. Si no fuiste tú, cambia tu PIN ahora.');
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function changePin() {
+    setBusy(true); setError(null);
+    try {
+      await post('/api/host/pin', { currentPin: confirmPin, newPin });
+      setConfirmPin(''); setNewPin(''); setNotice('PIN cambiado. Cerramos tu sesión en los demás celulares.');
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function logoutAll() {
+    await post('/api/host/logout-all', {}).catch(() => {});
+    setHost(null); setVaquitas([]);
   }
 
   async function logout() {
@@ -166,6 +196,21 @@ export default function Anfitrion() {
         </div>
       )}
 
+      {host.pendingClabe && (
+        <div className="card stack" role="alert" style={{ borderColor: 'var(--warn, #d97706)' }}>
+          <h2>⚠️ Cambio de CLABE pendiente</h2>
+          <p className="small" style={{ margin: 0 }}>
+            Alguien con tu PIN pidió cambiar tu CLABE a la terminada en <strong>···{host.pendingClabe.last4}</strong>.
+            Se aplica el {new Date(host.pendingClabe.appliesAt).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}.
+            Mientras, los pagos siguen llegando a ···{host.clabeLast4}.
+          </p>
+          <input type="password" inputMode="numeric" placeholder="Tu PIN" value={confirmPin}
+            onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <button className="btn secondary" disabled={busy || confirmPin.length !== 6} onClick={cancelChange}>No fui yo: cancelar el cambio</button>
+        </div>
+      )}
+      {notice && <p className="notice small">{notice}</p>}
+
       <div className="card stack">
         <h2>Tu cuenta para recibir</h2>
         {host.clabeLast4 ? (
@@ -174,7 +219,7 @@ export default function Anfitrion() {
             {st && <p className={st.ok ? 'success small' : 'notice small'} style={{ margin: 0 }}>{st.text}</p>}
             <details>
               <summary className="small muted" style={{ cursor: 'pointer' }}>Cambiar CLABE</summary>
-              <ClabeForm clabe={clabe} holder={holder} setClabe={setClabe} setHolder={setHolder} busy={busy} onSave={saveClabe} />
+              <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} />
             </details>
           </>
         ) : host.canReceive ? (
@@ -182,7 +227,7 @@ export default function Anfitrion() {
         ) : (
           <>
             <p className="small muted" style={{ margin: 0 }}>Guárdala una sola vez. Los pagos CoDi de tus vaquitas llegan directo aquí; la app nunca toca tu dinero.</p>
-            <ClabeForm clabe={clabe} holder={holder} setClabe={setClabe} setHolder={setHolder} busy={busy} onSave={saveClabe} />
+            <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} />
           </>
         )}
         {error && <p className="error">{error}</p>}
@@ -233,21 +278,48 @@ export default function Anfitrion() {
         </div>
       )}
 
+      <details className="card">
+        <summary style={{ cursor: 'pointer' }}><strong>Seguridad de tu cuenta</strong></summary>
+        <div className="stack" style={{ marginTop: 12 }}>
+          {events.length > 0 && (
+            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+              {events.map((e, i) => (
+                <li key={i}>{EVENT_TEXT[e.kind] ?? e.kind}{e.detail ? ` (${e.detail})` : ''} · {new Date(e.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</li>
+              ))}
+            </ul>
+          )}
+          <label className="small">Cambiar PIN</label>
+          <input type="password" inputMode="numeric" placeholder="PIN actual" value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <input type="password" inputMode="numeric" placeholder="PIN nuevo" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <button className="btn secondary" disabled={busy || confirmPin.length !== 6 || newPin.length !== 6} onClick={changePin}>Cambiar PIN</button>
+          <button className="btn ghost" onClick={logoutAll}>Cerrar sesión en todos los celulares</button>
+        </div>
+      </details>
+
       <p className="center"><button className="btn ghost small" onClick={logout}>Salir</button></p>
     </main>
   );
 }
 
-function ClabeForm({ clabe, holder, setClabe, setHolder, busy, onSave }: {
-  clabe: string; holder: string; setClabe: (v: string) => void; setHolder: (v: string) => void; busy: boolean; onSave: () => void;
+function ClabeForm({ clabe, holder, pin, setClabe, setHolder, setPin, busy, onSave, change }: {
+  clabe: string; holder: string; pin: string; setClabe: (v: string) => void; setHolder: (v: string) => void; setPin: (v: string) => void;
+  busy: boolean; onSave: () => void; change: boolean;
 }) {
   return (
     <div className="stack" style={{ marginTop: 8 }}>
       <input inputMode="numeric" placeholder="CLABE (18 dígitos)" value={clabe} onChange={(e) => setClabe(e.target.value.replace(/\D/g, '').slice(0, 18))} />
       {clabe.length === 18 && !isValidClabe(clabe) && <p className="error" style={{ margin: 0 }}>Esa CLABE no es válida.</p>}
       <input placeholder="Nombre del titular (como aparece en tu banco)" value={holder} onChange={(e) => setHolder(e.target.value)} />
-      <button className="btn" disabled={busy || !isValidClabe(clabe) || !holder.trim()} onClick={onSave}>{busy ? 'Guardando…' : 'Guardar mi CLABE'}</button>
-      <p className="small muted" style={{ margin: 0 }}>Banxico valida tu cuenta en hasta 5 días hábiles. Mientras tanto ya puedes crear y dividir vaquitas.</p>
+      <input type="password" inputMode="numeric" autoComplete="current-password" placeholder="Tu PIN para confirmar" value={pin}
+        onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+      {change && <p className="small muted" style={{ margin: 0 }}>Por seguridad, un cambio de CLABE se aplica 24 horas después.</p>}
+      <button className="btn" disabled={busy || !isValidClabe(clabe) || !holder.trim() || pin.length !== 6} onClick={onSave}>{busy ? 'Guardando…' : 'Guardar mi CLABE'}</button>
     </div>
   );
 }
+
+interface HostEvent { kind: string; detail: string | null; created_at: string }
+const EVENT_TEXT: Record<string, string> = {
+  clabe_set: 'CLABE registrada', clabe_change_requested: 'Se pidió cambiar la CLABE', clabe_change_applied: 'CLABE cambiada',
+  clabe_change_cancelled: 'Cambio de CLABE cancelado', pin_changed: 'PIN cambiado', logout_all: 'Sesión cerrada en todos los celulares',
+};

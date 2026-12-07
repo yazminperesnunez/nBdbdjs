@@ -6,9 +6,11 @@ import { pey } from './pey';
 import { clabeLast4, isValidClabe } from './clabe';
 import { shortId } from './ids';
 import {
-  LOCK_MINUTES, MAX_FAILED_LOGINS, clearSessionCookie, hashPin, hashToken, isValidPhone, isValidPin,
+  DUMMY_PIN_HASH, LOCK_MINUTES, MAX_FAILED_LOGINS, SESSION_DAYS, clearSessionCookie, hashPin, hashToken, isValidPhone, isValidPin,
   newSessionToken, readCookie, sessionCookie, verifyPin,
 } from './host-auth';
+import { DAY, HOUR, MIN, clientIpHash, enforce } from './rate-limit';
+import { assertSafeText } from './abuse';
 
 // Anfitrión = quien organiza vaquitas y recibe el dinero. Se registra una vez con su celular y un PIN,
 // y su CLABE queda guardada (registrada en pey) para todas sus vaquitas.
@@ -29,6 +31,10 @@ export interface Host {
   tables_count: number;
   failed_logins: number;
   locked_until: string | null;
+  pending_bank_account_id: string | null;
+  pending_clabe_last4: string | null;
+  pending_account_holder: string | null;
+  pending_since: string | null;
 }
 
 export interface PublicHost {
@@ -42,6 +48,7 @@ export interface PublicHost {
   kind: 'person' | 'restaurant';
   slug: string | null;
   tablesCount: number;
+  pendingClabe: { last4: string | null; appliesAt: string } | null; // cambio de CLABE en espera de 24 h
 }
 
 const secure = () => env.appUrl.startsWith('https://');
@@ -51,17 +58,21 @@ export function toPublic(h: Host): PublicHost {
     id: h.id, name: h.name, phoneLast4: h.phone.slice(-4), clabeLast4: h.clabe_last4, accountHolder: h.account_holder,
     codiStatus: h.codi_status, canReceive: Boolean(h.bank_account_id) || (h.is_owner && Boolean(env.peyDefaultBankAccountId)),
     kind: h.kind ?? 'person', slug: h.slug ?? null, tablesCount: h.tables_count ?? 0,
+    pendingClabe: h.pending_bank_account_id && h.pending_since
+      ? { last4: h.pending_clabe_last4, appliesAt: new Date(new Date(h.pending_since).getTime() + CLABE_CHANGE_DELAY_MS).toISOString() }
+      : null,
   };
 }
 
-/** Anfitrión de la sesión actual (cookie httpOnly) o null. */
+/** Anfitrión de la sesión actual (cookie httpOnly, sesión vigente) o null. */
 export async function currentHost(req: Request): Promise<Host | null> {
   const token = readCookie(req.headers.get('cookie'));
   if (!token) return null;
-  const { data: session } = await db().from('host_sessions').select('host_id').eq('token_hash', hashToken(token)).maybeSingle();
+  const { data: session } = await db().from('host_sessions').select('host_id, expires_at')
+    .eq('token_hash', hashToken(token)).gt('expires_at', new Date().toISOString()).maybeSingle();
   if (!session) return null;
   const { data: host } = await db().from('hosts').select('*').eq('id', session.host_id).maybeSingle();
-  return (host as Host) ?? null;
+  return host ? applyPendingClabe(host as Host) : null;
 }
 
 export async function requireHost(req: Request): Promise<Host> {
@@ -72,9 +83,25 @@ export async function requireHost(req: Request): Promise<Host> {
 
 async function startSession(hostId: string): Promise<string> {
   const token = newSessionToken();
-  const { error } = await db().from('host_sessions').insert({ token_hash: hashToken(token), host_id: hostId });
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString();
+  const { error } = await db().from('host_sessions').insert({ token_hash: hashToken(token), host_id: hostId, expires_at: expires });
   if (error) throw error;
+  // Limpieza: sesiones vencidas de este anfitrión
+  await db().from('host_sessions').delete().eq('host_id', hostId).lt('expires_at', new Date().toISOString());
   return sessionCookie(token, secure());
+}
+
+async function logEvent(hostId: string, kind: string, detail?: string) {
+  await db().from('host_events').insert({ host_id: hostId, kind, detail: detail ?? null });
+}
+
+/** Cierra todas las sesiones del anfitrión (opcionalmente menos la actual). */
+export async function closeSessions(hostId: string, exceptReq?: Request) {
+  const keep = exceptReq ? readCookie(exceptReq.headers.get('cookie')) : null;
+  let q = db().from('host_sessions').delete().eq('host_id', hostId);
+  if (keep) q = q.neq('token_hash', hashToken(keep));
+  const { error } = await q;
+  if (error) throw error;
 }
 
 /** "Tacos El Güero" → "tacos-el-guero-x7k2" (para el QR fijo de las mesas). */
@@ -86,13 +113,18 @@ export function slugify(name: string, suffix: string): string {
 /** RFC: 12 caracteres = persona moral, 13 = persona física. */
 export const isValidRfc = (rfc: string) => /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfc);
 
-export async function registerHost(input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string }): Promise<{ host: Host; cookie: string }> {
+export async function registerHost(req: Request, input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string }): Promise<{ host: Host; cookie: string }> {
+  // Límite por IP: nadie llena la base de cuentas falsas.
+  const ip = clientIpHash(req);
+  await enforce([{ key: `register:ip:${ip}`, max: 5, windowSec: HOUR }, { key: `register:ip-day:${ip}`, max: 15, windowSec: DAY }]);
+
   const kind = input.kind === 'restaurant' ? 'restaurant' : 'person';
   const taxId = (input.taxId ?? '').trim().toUpperCase();
   if (taxId && !isValidRfc(taxId)) throw new HttpError(400, 'El RFC no es válido (12 o 13 caracteres).');
   const name = input.name.trim().slice(0, kind === 'restaurant' ? 60 : 40);
   const phone = input.phone.replace(/\D/g, '').slice(-10);
   if (!name) throw new HttpError(400, 'Escribe tu nombre.');
+  assertSafeText(name, kind === 'restaurant' ? 'El nombre del restaurante' : 'Tu nombre');
   if (!isValidPhone(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
   if (!isValidPin(input.pin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar (nada de 123456 o 111111).');
 
@@ -102,31 +134,57 @@ export async function registerHost(input: { name: string; phone: string; pin: st
     tables_count: kind === 'restaurant' ? 10 : 0,
   }).select('*').single();
   if (error) {
-    if (String(error.code) === '23505') throw new HttpError(409, 'Ese celular ya tiene cuenta. Entra con tu PIN.');
+    // Mensaje genérico: no confirmamos si un celular ya está registrado.
+    if (String(error.code) === '23505') throw new HttpError(400, 'No pudimos crear la cuenta con esos datos. Si ya tienes una, entra con tu PIN.');
     throw error;
   }
   return { host: data as Host, cookie: await startSession(data.id) };
 }
 
-export async function loginHost(input: { phone: string; pin: string }): Promise<{ host: Host; cookie: string }> {
+const WRONG_LOGIN = 'Celular o PIN incorrectos.';
+
+export async function loginHost(req: Request, input: { phone: string; pin: string }): Promise<{ host: Host; cookie: string }> {
   const phone = input.phone.replace(/\D/g, '').slice(-10);
+  // Límite atómico por IP y por celular ANTES de buscar la cuenta: igual para celulares que existen y que no.
+  const ip = clientIpHash(req);
+  await enforce([
+    { key: `login:ip:${ip}`, max: 20, windowSec: 15 * MIN },
+    { key: `login:phone:${phone}`, max: MAX_FAILED_LOGINS + 3, windowSec: LOCK_MINUTES * MIN },
+  ], `Demasiados intentos. Espera ${LOCK_MINUTES} minutos e intenta de nuevo.`);
+
   const { data } = await db().from('hosts').select('*').eq('phone', phone).maybeSingle();
   const host = data as Host | null;
-  const wrong = new HttpError(401, 'Celular o PIN incorrectos.');
-  if (!host) throw wrong;
+  // Siempre se calcula un scrypt (aunque el celular no exista) para no revelar cuentas por el tiempo de respuesta.
+  const pinOk = verifyPin(String(input.pin ?? ''), host?.pin_hash ?? DUMMY_PIN_HASH);
+  if (!host) throw new HttpError(401, WRONG_LOGIN);
   if (host.locked_until && new Date(host.locked_until) > new Date()) {
     throw new HttpError(429, `Demasiados intentos. Espera ${LOCK_MINUTES} minutos e intenta de nuevo.`);
   }
-  if (!verifyPin(input.pin, host.pin_hash)) {
-    const failed = host.failed_logins + 1;
-    await db().from('hosts').update({
-      failed_logins: failed >= MAX_FAILED_LOGINS ? 0 : failed,
-      locked_until: failed >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : null,
-    }).eq('id', host.id);
-    throw wrong;
+  if (!pinOk) {
+    await db().rpc('register_failed_login', { p_host: host.id, p_max: MAX_FAILED_LOGINS, p_lock_minutes: LOCK_MINUTES });
+    throw new HttpError(401, WRONG_LOGIN);
   }
   await db().from('hosts').update({ failed_logins: 0, locked_until: null }).eq('id', host.id);
-  return { host, cookie: await startSession(host.id) };
+  return { host: await applyPendingClabe(host), cookie: await startSession(host.id) };
+}
+
+/** Pide el PIN otra vez antes de una acción sensible (cambiar CLABE o PIN). Con límite propio. */
+async function confirmPin(req: Request, host: Host, pin: unknown) {
+  await enforce([{ key: `confirm-pin:${host.id}`, max: 5, windowSec: LOCK_MINUTES * MIN }, { key: `confirm-pin:ip:${clientIpHash(req)}`, max: 15, windowSec: LOCK_MINUTES * MIN }],
+    `Demasiados intentos. Espera ${LOCK_MINUTES} minutos e intenta de nuevo.`);
+  if (!verifyPin(String(pin ?? ''), host.pin_hash)) {
+    await db().rpc('register_failed_login', { p_host: host.id, p_max: MAX_FAILED_LOGINS, p_lock_minutes: LOCK_MINUTES });
+    throw new HttpError(401, 'PIN incorrecto.');
+  }
+}
+
+export async function changePin(req: Request, host: Host, input: { currentPin: string; newPin: string }) {
+  await confirmPin(req, host, input.currentPin);
+  if (!isValidPin(input.newPin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar.');
+  const { error } = await db().from('hosts').update({ pin_hash: hashPin(input.newPin) }).eq('id', host.id);
+  if (error) throw error;
+  await closeSessions(host.id, req); // cierra los demás celulares
+  await logEvent(host.id, 'pin_changed');
 }
 
 export async function logoutHost(req: Request): Promise<string> {
@@ -135,8 +193,16 @@ export async function logoutHost(req: Request): Promise<string> {
   return clearSessionCookie(secure());
 }
 
-/** Registra (o cambia) la CLABE del anfitrión en pey. Queda guardada para todas sus vaquitas. */
-export async function saveHostClabe(host: Host, input: { clabe: string; holder: string }): Promise<Host> {
+export const CLABE_CHANGE_DELAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Registra la CLABE del anfitrión en pey (pide el PIN otra vez).
+ * - Primera CLABE: queda activa al momento.
+ * - Cambio de CLABE: queda EN ESPERA 24 h (los cobros siguen llegando a la CLABE anterior), se cierran
+ *   las demás sesiones y se muestra un aviso en la cuenta para cancelarlo si no fue el dueño.
+ */
+export async function saveHostClabe(req: Request, host: Host, input: { clabe: string; holder: string; pin: string }): Promise<Host> {
+  await confirmPin(req, host, input.pin);
   const clabe = input.clabe.replace(/\D/g, '');
   const holder = input.holder.trim().slice(0, 80);
   if (!isValidClabe(clabe)) throw new HttpError(400, 'La CLABE no es válida. Revisa los 18 dígitos.');
@@ -145,11 +211,56 @@ export async function saveHostClabe(host: Host, input: { clabe: string; holder: 
   const business = host.kind === 'restaurant' && host.tax_id?.length === 12;
   // (El POST de pey no acepta RFC en la spec actual: solo se guarda en nuestra base.)
   const account = await pey().registerBankAccount({ alias: `anfitrion-${host.id}`, name: holder, clabe, entity: business ? 'BUSINESS' : 'PERSON' });
+
+  if (!host.bank_account_id) {
+    const { data, error } = await db().from('hosts').update({
+      bank_account_id: account.id, clabe_last4: clabeLast4(clabe), account_holder: holder, codi_status: account.codiStatus,
+    }).eq('id', host.id).select('*').single();
+    if (error) throw error;
+    await logEvent(host.id, 'clabe_set', `···${clabeLast4(clabe)}`);
+    return data as Host;
+  }
+
   const { data, error } = await db().from('hosts').update({
-    bank_account_id: account.id, clabe_last4: clabeLast4(clabe), account_holder: holder, codi_status: account.codiStatus,
+    pending_bank_account_id: account.id, pending_clabe_last4: clabeLast4(clabe), pending_account_holder: holder,
+    pending_since: new Date().toISOString(),
   }).eq('id', host.id).select('*').single();
   if (error) throw error;
+  await closeSessions(host.id, req);
+  await logEvent(host.id, 'clabe_change_requested', `···${host.clabe_last4} → ···${clabeLast4(clabe)}`);
   return data as Host;
+}
+
+/** "No fui yo": cancela el cambio de CLABE en espera (pide PIN). */
+export async function cancelPendingClabe(req: Request, host: Host, pin: string): Promise<Host> {
+  await confirmPin(req, host, pin);
+  const { data, error } = await db().from('hosts').update({
+    pending_bank_account_id: null, pending_clabe_last4: null, pending_account_holder: null, pending_since: null,
+  }).eq('id', host.id).select('*').single();
+  if (error) throw error;
+  await logEvent(host.id, 'clabe_change_cancelled');
+  return data as Host;
+}
+
+/** Si ya pasaron 24 h desde que se pidió el cambio de CLABE, se aplica. */
+export async function applyPendingClabe(host: Host): Promise<Host> {
+  if (!host.pending_bank_account_id || !host.pending_since) return host;
+  if (Date.now() - new Date(host.pending_since).getTime() < CLABE_CHANGE_DELAY_MS) return host;
+  const { data, error } = await db().from('hosts').update({
+    bank_account_id: host.pending_bank_account_id, clabe_last4: host.pending_clabe_last4, account_holder: host.pending_account_holder,
+    codi_status: null, pending_bank_account_id: null, pending_clabe_last4: null, pending_account_holder: null, pending_since: null,
+  }).eq('id', host.id).eq('pending_bank_account_id', host.pending_bank_account_id).select('*').maybeSingle();
+  if (error) throw error;
+  if (data) await logEvent(host.id, 'clabe_change_applied', `···${host.pending_clabe_last4}`);
+  return (data as Host) ?? host;
+}
+
+/** Avisos recientes de la cuenta (últimos 7 días): cambios de CLABE, de PIN, cierres de sesión. */
+export async function recentEvents(hostId: string) {
+  const since = new Date(Date.now() - 7 * 86400_000).toISOString();
+  const { data } = await db().from('host_events').select('kind, detail, created_at').eq('host_id', hostId)
+    .gte('created_at', since).order('created_at', { ascending: false }).limit(10);
+  return data ?? [];
 }
 
 /** Actualiza el estado de activación (Banxico) consultando a pey. */
@@ -174,8 +285,9 @@ export async function refreshHostStatus(host: Host): Promise<Host> {
 export async function receivingAccountFor(secrets: { bank_account_id: string | null; host_id?: string | null }): Promise<string | null> {
   if (secrets.bank_account_id) return secrets.bank_account_id; // CLABE registrada directo en esa vaquita (versión anterior)
   if (!secrets.host_id) return null;
-  const { data: host } = await db().from('hosts').select('bank_account_id, is_owner').eq('id', secrets.host_id).maybeSingle();
-  if (!host) return null;
+  const { data } = await db().from('hosts').select('*').eq('id', secrets.host_id).maybeSingle();
+  if (!data) return null;
+  const host = await applyPendingClabe(data as Host); // durante las 24 h de espera se sigue cobrando a la CLABE anterior
   return host.bank_account_id ?? (host.is_owner ? env.peyDefaultBankAccountId ?? null : null);
 }
 
