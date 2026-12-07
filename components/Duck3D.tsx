@@ -105,21 +105,22 @@ export default function Duck3D({ mood = 'idle', size = 220, onTap, className }: 
       const eyes: Any[] = [];
       for (const z of [0.36, -0.36]) {
         const eye = new THREE.Group();
-        const pupil = new THREE.Mesh(sphere, ink); pupil.scale.setScalar(0.11);
-        const shine = new THREE.Mesh(sphere, white); shine.scale.setScalar(0.035); shine.position.set(0.05, 0.05, z > 0 ? 0.06 : -0.06);
-        eye.add(pupil, shine);
-        eye.position.set(0.48, 0.18, z);
+        // Ojo grande y expresivo: blanco + pupila + brillo
+        const sclera = new THREE.Mesh(sphere, white); sclera.scale.set(0.13, 0.17, 0.13);
+        const pupil = new THREE.Mesh(sphere, ink); pupil.scale.set(0.085, 0.115, 0.085); pupil.position.set(0.06, -0.01, z > 0 ? 0.02 : -0.02);
+        const shine = new THREE.Mesh(sphere, white); shine.scale.setScalar(0.03); shine.position.set(0.12, 0.05, z > 0 ? 0.05 : -0.05);
+        eye.add(sclera, pupil, shine);
+        eye.position.set(0.5, 0.2, z * 1.05);
         head.add(eye);
         eyes.push(eye);
       }
       // Moño menta: el toque de "pagado"
       const bow = new THREE.Group();
-      const knot = new THREE.Mesh(sphere, mint); knot.scale.setScalar(0.09);
-      const lobeA = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 24), mint); lobeA.rotation.x = Math.PI / 2; lobeA.position.z = 0.17;
+      const knot = new THREE.Mesh(sphere, mint); knot.scale.setScalar(0.1);
+      const lobeA = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.32, 24), mint); lobeA.rotation.x = Math.PI / 2; lobeA.position.z = 0.17;
       const lobeB = lobeA.clone(); lobeB.rotation.x = -Math.PI / 2; lobeB.position.z = -0.17;
       bow.add(knot, lobeA, lobeB);
-      bow.position.set(0.72, 0.62, 0);
-      bow.rotation.y = Math.PI / 2;
+      bow.position.set(0.98, 0.68, 0);
       duck.add(bow);
 
       // Sombra suave

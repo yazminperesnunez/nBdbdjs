@@ -198,6 +198,8 @@ export default function VaquitaView({ id }: { id: string }) {
 
       {vaquita.status === 'complete' && <CompleteCard vaquita={vaquita} participants={participants} isAdmin={isAdmin} />}
 
+      {isAdmin && vaquita.status === 'selecting' && <ShareCard vaquita={vaquita} />}
+
       {vaquita.status === 'selecting' && (
         <Selecting
           vaquita={vaquita} items={items} participants={participants} claims={claims}
@@ -225,7 +227,7 @@ export default function VaquitaView({ id }: { id: string }) {
 
       {isAdmin && vaquita.status !== 'complete' && (
         <>
-          <ShareCard vaquita={vaquita} />
+          {vaquita.status !== 'selecting' && <ShareCard vaquita={vaquita} />}
           <ReceivingPanel vaquitaId={id} adminToken={admin!} />
         </>
       )}
@@ -382,11 +384,14 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
           {estimate.unclaimedCents > 0 && (
             <div className="stack">
               <p className="notice" style={{ margin: 0 }}>Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar decides qué hacer con eso.</p>
-              <ul className="people small" style={{ marginTop: 0 }}>
-                {estimate.unclaimedItems.map((u) => (
-                  <li key={u.itemId}><span>{items.find((i) => i.id === u.itemId)?.name ?? 'Platillo'}</span><strong>{formatCents(u.cents)}</strong></li>
-                ))}
-              </ul>
+              <details>
+                <summary className="small muted" style={{ cursor: 'pointer' }}>Ver platillos sin dueño ({estimate.unclaimedItems.length})</summary>
+                <ul className="people small" style={{ marginTop: 0 }}>
+                  {estimate.unclaimedItems.map((u) => (
+                    <li key={u.itemId}><span>{items.find((i) => i.id === u.itemId)?.name ?? 'Platillo'}</span><strong>{formatCents(u.cents)}</strong></li>
+                  ))}
+                </ul>
+              </details>
               <div className="chips" role="radiogroup" aria-label="Platillos sin dueño">
                 <button className="chip" aria-pressed={policy === 'split_equally'} onClick={() => setPolicy('split_equally')}>Repartir entre los que faltan</button>
                 {!restaurant && <button className="chip" aria-pressed={policy === 'organizer'} onClick={() => setPolicy('organizer')}>Me lo quedo yo</button>}

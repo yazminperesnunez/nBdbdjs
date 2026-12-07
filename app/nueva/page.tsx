@@ -77,7 +77,7 @@ export default function NuevaCuenta() {
   // Qué falta para poder crear (en vez de un botón gris sin explicación).
   const missing = items.length === 0 ? 'Agrega al menos un platillo con precio.'
     : restaurant ? (!table.trim() ? 'Escribe el número de mesa.' : null)
-    : (!name.trim() ? 'Escribe tu nombre para crear la vaquita.' : null);
+    : (!name.trim() ? 'Escribe tu nombre para crear la cuenta.' : null);
 
   async function create() {
     setError(null);

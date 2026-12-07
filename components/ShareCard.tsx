@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import type { Vaquita } from '@/lib/types';
+import Icon from './Icon';
 
 /** QR y botones para compartir la vaquita con la mesa o los roomies. */
 export default function ShareCard({ vaquita }: { vaquita: Vaquita }) {
@@ -31,13 +32,15 @@ export default function ShareCard({ vaquita }: { vaquita: Vaquita }) {
   }
 
   return (
-    <div className="card center">
-      <h2>{vaquita.status === 'selecting' ? 'Que escaneen este QR' : 'Comparte el cobro'}</h2>
+    <div className="card center rise">
+      <p className="steps-label" style={{ marginBottom: 4 }}>{vaquita.status === 'selecting' ? 'Paso 3 de 3 · Comparte' : 'Comparte el cobro'}</p>
+      <h2 style={{ fontSize: '1.3rem' }}>{vaquita.status === 'selecting' ? 'Que la mesa escanee esto' : 'Mándales su cobro'}</h2>
+      <p className="small muted" style={{ margin: '0 0 6px' }}>Abren la cuenta en su celular, sin instalar nada.</p>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {qr && <img className="qr" src={qr} alt="QR para abrir la vaquita" />}
-      <div className="stack">
-        <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`} target="_blank" rel="noreferrer">Enviar por WhatsApp</a>
-        <button className="btn secondary" onClick={share}>{copied ? '¡Liga copiada!' : 'Compartir liga'}</button>
+      {qr && <div className="qr-frame"><img className="qr" src={qr} alt="QR para abrir la cuenta" /></div>}
+      <div className="seg" style={{ marginTop: 12 }}>
+        <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`} target="_blank" rel="noreferrer"><Icon name="chat" /> WhatsApp</a>
+        <button className="btn secondary" onClick={share}><Icon name={copied ? 'check' : 'share'} /> {copied ? '¡Copiada!' : 'Liga'}</button>
       </div>
     </div>
   );

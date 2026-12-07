@@ -301,3 +301,10 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
 .item .check { transition: background .15s, transform .2s var(--ease); }
 .item.mine .check { transform: scale(1.05); }
 .icon-btn { display: inline-grid; place-items: center; }
+.tip-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.tip-grid .chip { padding: 10px 4px; border-radius: 14px; text-align: center; font-weight: 650; min-height: 52px; font-size: .92rem; }
+.tip-grid .chip .tag-best { font-size: .55rem; margin-top: 2px; }
+.sticky-bottom > * { margin-left: auto !important; margin-right: auto !important; }
+.qr-frame { display: inline-block; padding: 10px; border-radius: 22px; background: linear-gradient(135deg, var(--amber), #FF8F0A); margin-top: 6px; }
+.qr-frame .qr { margin: 0; border-radius: 14px; max-width: 240px; }
+.seg .btn { min-height: 48px; }

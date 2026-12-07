@@ -17,10 +17,10 @@ export default function TipPicker({ value, onChange, label = 'Propina', suggeste
   const [text, setText] = useState(TIP_PRESETS.includes(value) ? '' : String(value));
   return (
     <div>
-      <div className="chips" role="radiogroup" aria-label={label}>
+      <div className="tip-grid" role="radiogroup" aria-label={label}>
         {TIP_PRESETS.map((t) => (
           <button key={t} className="chip" aria-pressed={!custom && value === t} onClick={() => { setCustom(false); onChange(t); }}>
-            {t === 0 ? 'Sin propina' : `${t}%`}
+            {t === 0 ? 'Ninguna' : `${t}%`}
             {popular === t ? <span className="tag-best">La más elegida</span> : popular === null && suggested === t ? <span className="tag-best">Sugerida</span> : null}
           </button>
         ))}
