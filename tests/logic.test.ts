@@ -510,3 +510,12 @@ test('varias fotos: se quitan los platillos repetidos donde se enciman', () => {
   assert.ok(similarity('Gringa Arrachera', 'Gringa Arracera') > 0.8);
   assert.ok(readingScore(m) > 100); // cuadra con el total impreso
 });
+
+test('cantidad en el nombre y en el renglón del precio no se duplica; "T0TAL" cuenta como total', () => {
+  const r = parseReceiptText(`2 ORDEN TACOS PASTOR
+   2 x 95.00     190.00
+SUBT0TAL  190.00
+T0TAL     190.00`);
+  assert.deepEqual(r.items, [{ name: 'Orden Tacos Pastor', quantity: 2, lineTotalCents: 19000 }]);
+  assert.equal(r.totalCents, 19000);
+});

@@ -171,6 +171,8 @@ export async function readReceiptPhotos(
       }
       parts.push(best);
     }
+    // Para revisar qué leyó el OCR desde la consola del navegador (no sale del celular)
+    (window as unknown as { __quackOcr?: string[] }).__quackOcr = parts.map((p) => p.text);
     const merged = mergeReceipts(parts);
     return { ...merged, perPhoto: parts.map((p) => p.items.length) };
   } finally {

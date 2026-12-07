@@ -78,8 +78,9 @@ export function parseReceiptText(text: string): { items: ReceiptItem[]; totalCen
     if (m && letterCount(m[1]) >= 3) {
       const cents = toCents(m[2]);
       if (cents === null) { pendingName = null; continue; }
-      const u = m[1].toUpperCase();
-      if (/^\s*TOTAL\b/.test(u) || /\bTOTAL\s*$/.test(u) || /\bTOTAL\s+A\s+PAGAR\b/.test(u)) {
+      // "TOTAL" aunque el OCR lo lea "T0TAL" o "TOTAI"
+      const u = m[1].toUpperCase().replace(/T[O0]T[A4][L1I|]/g, 'TOTAL').replace(/5UB/g, 'SUB');
+      if (/^\W*TOTAL\b/.test(u) || /\bTOTAL\W*$/.test(u) || /\bTOTAL\s+A\s+PAGAR\b/.test(u)) {
         if (!/SUB/.test(u)) totalCents = cents;
         pendingName = null;
         continue;
@@ -94,7 +95,8 @@ export function parseReceiptText(text: string): { items: ReceiptItem[]; totalCen
     const po = line.match(PRICE_ONLY);
     if (po) {
       const cents = toCents(po[2]);
-      if (pendingName && cents !== null) push(po[1] ? `${po[1]} ${pendingName}` : pendingName, cents);
+      // Si el nombre ya traía la cantidad ("2 ORDEN TACOS"), no la repetimos
+      if (pendingName && cents !== null) push(po[1] && !/^\s*\d{1,2}\s*[xX*]?\s+/.test(pendingName) ? `${po[1]} ${pendingName}` : pendingName, cents);
       pendingName = null;
       continue;
     }
