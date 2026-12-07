@@ -50,6 +50,8 @@ export const POST = handle(async (req: Request) => {
   //    su parte directo a la CLABE del restaurante (y elige su propina al pagar).
   if (host?.kind === 'restaurant') {
     if (body.kind !== 'cuenta') throw new HttpError(400, 'Los restaurantes solo crean cuentas de mesa.');
+    // Sin CLABE el comensal no podría pagar: se pide antes de abrir mesas.
+    if (!host.bank_account_id && !host.is_owner) throw new HttpError(400, 'Guarda tu CLABE en tu cuenta de anfitrión antes de abrir mesas: ahí llega el dinero.');
     const items = (body.items ?? []).filter((i) => clean(i.name) && Number.isInteger(i.lineTotalCents) && i.lineTotalCents > 0);
     if (items.length === 0) throw new HttpError(400, 'Agrega al menos un platillo.');
     const table = clean(body.tableLabel, 20);

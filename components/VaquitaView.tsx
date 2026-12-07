@@ -8,6 +8,7 @@ import { computeLockShare, splitBill } from '@/lib/split';
 import { newlyPaid, playCoin, unlockAudio, vibrate } from '@/lib/notify';
 import type { Claim, Item, Participant, Vaquita } from '@/lib/types';
 import ProgressCard from './ProgressCard';
+import TipPicker from './TipPicker';
 import ItemPicker from './ItemPicker';
 import PayPanel from './PayPanel';
 import ShareCard from './ShareCard';
@@ -369,12 +370,18 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
               <div className="row between small">
                 <span className="muted">Propina para el restaurante (voluntaria)</span>
               </div>
-              <div className="chips" style={{ marginTop: 6 }}>
-                {[0, 10, 15].map((t) => (
-                  <button key={t} className="chip" aria-pressed={myTip === t} onClick={() => setMyTip(t)}>{t === 0 ? 'Sin propina' : `${t}%`}</button>
-                ))}
-              </div>
+              <div style={{ marginTop: 6 }}><TipPicker value={myTip} onChange={setMyTip} label="Propina para el restaurante" /></div>
+              {lockPreview.tipCents > 0 && (
+                <p className="small muted" style={{ margin: '8px 0 0' }}>
+                  Tu consumo {formatCents(lockPreview.subtotalCents)} + propina {formatCents(lockPreview.tipCents)} = <strong>{formatCents(lockPreview.totalCents)}</strong>
+                </p>
+              )}
             </div>
+          )}
+          {!restaurant && lockPreview && !mine.is_organizer && lockPreview.tipCents > 0 && lockPreview.portions.length > 0 && (
+            <p className="small muted center" style={{ margin: '0 auto 6px' }}>
+              Tu consumo {formatCents(lockPreview.subtotalCents)} + propina {Number(vaquita.tip_percent)}% {formatCents(lockPreview.tipCents)} = {formatCents(lockPreview.totalCents)}
+            </p>
           )}
           {lockPreview && !mine.is_organizer ? (
             <button className="btn" disabled={busy || lockPreview.portions.length === 0 || lockPreview.totalCents === 0} onClick={lockMine}>
@@ -382,7 +389,10 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
             </button>
           ) : (
             <div className="card row between" style={{ margin: 0 }}>
-              <span className="muted">Tu parte estimada</span>
+              <span className="muted">
+                Tu parte estimada
+                {myShare && myShare.tipCents > 0 && <span className="small" style={{ display: 'block' }}>{formatCents(myShare.subtotalCents)} + propina {formatCents(myShare.tipCents)}</span>}
+              </span>
               <strong style={{ fontSize: '1.4rem' }}>{formatCents(myShare?.totalCents ?? 0)}</strong>
             </div>
           )}

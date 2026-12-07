@@ -122,6 +122,8 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
   background: linear-gradient(transparent, var(--bg) 30%);
 }
 .sticky-bottom > * { max-width: 448px; margin: 0 auto; }
+/* .btn es inline-flex: como bloque para que se centre con el ancho de la columna (en compu y proyector) */
+.sticky-bottom > .btn { display: flex; }
 
 .qr { display: block; width: 100%; max-width: 280px; margin: 8px auto; border-radius: 12px; background: #fff; padding: 8px; }
 .edit-row { display: grid; grid-template-columns: 1fr 110px 36px; gap: 8px; align-items: center; margin: 8px 0; }

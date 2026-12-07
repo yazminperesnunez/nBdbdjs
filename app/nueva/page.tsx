@@ -1,5 +1,6 @@
 'use client';
 
+import TipPicker from '@/components/TipPicker';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
@@ -11,7 +12,6 @@ import type { ReceiptItem } from '@/lib/types';
 
 interface Row { name: string; quantity: number; price: string }
 
-const TIPS = [0, 10, 15];
 
 export default function NuevaCuenta() {
   const router = useRouter();
@@ -33,6 +33,7 @@ export default function NuevaCuenta() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [nudge, setNudge] = useState(false); // tocó el botón sin llenar algo: el aviso se pone en rojo
   const [progress, setProgress] = useState<{ pct: number; label: string } | null>(null);
   const [lastFile, setLastFile] = useState<File | null>(null);
   const [printedTotal, setPrintedTotal] = useState<number | null>(null);
@@ -86,10 +87,20 @@ export default function NuevaCuenta() {
     .map((r) => ({ name: r.name.trim(), quantity: r.quantity, lineTotalCents: parsePesosToCents(r.price) ?? 0 }))
     .filter((i) => i.name && i.lineTotalCents > 0);
   const subtotal = items.reduce((a, i) => a + i.lineTotalCents, 0);
-  const total = subtotal + Math.round((subtotal * tip) / 100);
+  const tipCents = Math.round((subtotal * tip) / 100);
+  const total = subtotal + tipCents;
+  // Qué falta para poder crear (en vez de un botón gris sin explicación).
+  const missing = items.length === 0 ? 'Agrega al menos un platillo con precio.'
+    : restaurant ? (!table.trim() ? 'Escribe el número de mesa.' : null)
+    : (!name.trim() ? 'Escribe tu nombre para crear la vaquita.' : null);
 
   async function create() {
     setError(null);
+    if (missing) {
+      setNudge(true);
+      document.getElementById(restaurant ? 'mesa' : 'name')?.focus();
+      return;
+    }
     setSaving(true);
     try {
       const r = await post<{ id: string; adminToken: string; participantId: string | null; participantToken?: string }>('/api/vaquitas', {
@@ -190,11 +201,7 @@ export default function NuevaCuenta() {
             </div>
             <div>
               <label>Propina (voluntaria)</label>
-              <div className="chips">
-                {TIPS.map((t) => (
-                  <button key={t} className="chip" aria-pressed={tip === t} onClick={() => setTip(t)}>{t === 0 ? 'Sin propina' : `${t}%`}</button>
-                ))}
-              </div>
+              <TipPicker value={tip} onChange={setTip} />
               <p className="small muted" style={{ marginTop: 6 }}>Se reparte según lo que consumió cada quien.</p>
             </div>
             <div>
@@ -208,9 +215,19 @@ export default function NuevaCuenta() {
           </div>
           )}
 
-          <div className="row between card">
-            <span className="muted">{restaurant ? 'Total de la mesa' : 'Total con propina'}</span>
-            <strong className="big-number" style={{ fontSize: '1.6rem' }}>{formatCents(restaurant ? subtotal : total)}</strong>
+          <div className="card">
+            {!restaurant && tipCents > 0 && (
+              <>
+                <div className="row between small"><span className="muted">Subtotal</span><span>{formatCents(subtotal)}</span></div>
+                <div className="row between small"><span className="muted">Propina {tip}%</span><span>+ {formatCents(tipCents)}</span></div>
+                <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '8px 0' }} />
+              </>
+            )}
+            <div className="row between">
+              <span className="muted">{restaurant ? 'Total de la mesa (sin propina)' : tipCents > 0 ? 'Total' : 'Total (sin propina)'}</span>
+              <strong className="big-number" style={{ fontSize: '1.6rem' }}>{formatCents(restaurant ? subtotal : total)}</strong>
+            </div>
+            {restaurant && <p className="small muted" style={{ margin: '6px 0 0' }}>Cada comensal elige su propina al pagar.</p>}
           </div>
         </>
       )}
@@ -219,9 +236,10 @@ export default function NuevaCuenta() {
 
       {rows.length > 0 && (
         <div className="sticky-bottom">
-          <button className="btn" disabled={saving || items.length === 0 || (restaurant ? !table.trim() : !name.trim())} onClick={create}>
+          <button className="btn" disabled={saving} onClick={create}>
             {saving ? 'Creando…' : restaurant ? `Abrir cuenta de la mesa ${table}` : 'Crear vaquita y compartir'}
           </button>
+          {missing && <p className={`small center ${nudge ? 'error' : 'muted'}`} role={nudge ? 'alert' : undefined} style={{ margin: '6px auto 0' }}>{missing}</p>}
         </div>
       )}
     </main>

@@ -168,7 +168,12 @@ export default function Anfitrion() {
           <button className="btn" disabled={busy || phone.length !== 10 || pin.length !== 6 || (mode === 'register' && !name.trim())} onClick={auth}>
             {busy ? 'Un momento…' : mode === 'register' ? 'Crear mi cuenta' : 'Entrar'}
           </button>
-          {mode === 'register' && <p className="small muted" style={{ margin: 0 }}>Con tu celular y PIN entras desde cualquier teléfono.</p>}
+          {mode === 'register' && (
+            <p className="notice small" style={{ margin: 0 }}>
+              <strong>Paso 1 de 2.</strong> En el siguiente paso guardas tu <strong>CLABE</strong> (18 dígitos, viene en tu app del banco)
+              para que el dinero {kind === 'restaurant' ? 'de cada mesa' : ''} llegue directo a tu cuenta. Con tu celular y PIN entras desde cualquier teléfono.
+            </p>
+          )}
           {error && <p className="error">{error}</p>}
         </div>
         <p className="center small"><Link href="/">← Volver</Link></p>
@@ -211,8 +216,8 @@ export default function Anfitrion() {
       )}
       {notice && <p className="notice small">{notice}</p>}
 
-      <div className="card stack">
-        <h2>Tu cuenta para recibir</h2>
+      <div className="card stack" style={!host.clabeLast4 && !host.canReceive ? { borderColor: 'var(--brand)', borderWidth: 2 } : undefined}>
+        <h2>{!host.clabeLast4 && !host.canReceive ? 'Paso 2 de 2: tu CLABE para recibir' : 'Tu cuenta para recibir'}</h2>
         {host.clabeLast4 ? (
           <>
             <p style={{ margin: 0 }}><strong>CLABE ···· {host.clabeLast4}</strong>{host.accountHolder ? ` · ${host.accountHolder}` : ''}</p>
@@ -236,7 +241,9 @@ export default function Anfitrion() {
       {isRestaurant ? (
         <>
           <div className="stack">
-            <Link href="/nueva" className="btn">🧾 Abrir cuenta de una mesa</Link>
+            {host.clabeLast4 || host.canReceive
+              ? <Link href="/nueva" className="btn">🧾 Abrir cuenta de una mesa</Link>
+              : <p className="notice small center" style={{ margin: 0 }}>Guarda tu CLABE arriba para poder abrir mesas: ahí llega el dinero.</p>}
           </div>
           <div className="card stack">
             <h2>Mesas y QR fijos</h2>
