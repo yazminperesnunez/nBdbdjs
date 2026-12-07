@@ -373,9 +373,6 @@ function Selecting({ vaquita, items, participants, claims, mine, adminToken, onJ
 
       {mine && <ItemPicker vaquitaId={vaquita.id} items={items} participants={participants} claims={claims} me={mine} onChange={reload} readOnly={iLocked} />}
 
-      {estimate.unclaimedCents > 0 && !adminToken && (
-        <p className="notice">Faltan por marcar {formatCents(estimate.unclaimedCents)}: al cerrar, {restaurant ? 'el restaurante' : 'el organizador'} decide qué hacer con eso.</p>
-      )}
 
       {adminToken && (
         <div className="card stack">
