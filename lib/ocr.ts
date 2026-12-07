@@ -129,7 +129,7 @@ function findPaper(bitmap: ImageBitmap): { x: number; y: number; w: number; h: n
   while (y1 > y0 && !rowOk(y1)) y1--;
   const cw = (x1 - x0 + 1) / w, ch = (y1 - y0 + 1) / h;
   if (cw < 0.25 || ch < 0.25 || (cw > 0.95 && ch > 0.95)) return full; // no se encontró bien o ya es todo papel
-  const pad = 6;
+  const pad = 2;
   const X = Math.max(0, (x0 - pad) / s), Y = Math.max(0, (y0 - pad) / s);
   return { x: X, y: Y, w: Math.min(bitmap.width - X, (x1 - x0 + 1 + pad * 2) / s), h: Math.min(bitmap.height - Y, (y1 - y0 + 1 + pad * 2) / s) };
 }
