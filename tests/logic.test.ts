@@ -322,7 +322,7 @@ test('comprobante: toma la clave de rastreo y la cuenta de origen de la transacc
     tx: { pey_transaction_id: '01HX', amount_cents: 41250, tracking_key: null, paid_at: '2026-12-03T02:00:00Z',
       raw: { metadata: { trackingKey: 'MBAN01002612030012345678', clabe: '012180001234567891' } } },
     numRef: '1234567', participantName: 'Ana', organizerName: 'Yaz',
-    vaquita: { title: 'Renta de diciembre', kind: 'renta', period: '2026-12' }, receiverAccountLast4: '9719',
+    bill: { title: 'Renta de diciembre', kind: 'renta', period: '2026-12' }, receiverAccountLast4: '9719',
   });
   assert.equal(c.trackingKey, 'MBAN01002612030012345678');
   assert.equal(c.payerAccountLast4, '7891');
@@ -331,7 +331,7 @@ test('comprobante: toma la clave de rastreo y la cuenta de origen de la transacc
   assert.match(text, /Clave de rastreo: MBAN01002612030012345678/);
   assert.match(text, /banxico\.org\.mx\/cep/);
   const demo = buildComprobante({ tx: { pey_transaction_id: 'demo_x', amount_cents: 1, tracking_key: null, paid_at: '2026-12-03T02:00:00Z', raw: { demo: true } },
-    numRef: null, participantName: 'A', organizerName: 'B', vaquita: { title: 'T', kind: 'cuenta' }, receiverAccountLast4: null });
+    numRef: null, participantName: 'A', organizerName: 'B', bill: { title: 'T', kind: 'cuenta' }, receiverAccountLast4: null });
   assert.equal(demo.isTest, true);
   assert.equal(demo.trackingKey, null);
 });

@@ -31,11 +31,11 @@ const clean = (s: unknown, max = 60) => (typeof s === 'string' ? s.replace(/[\u0
 
 export const POST = handle(async (req: Request) => {
   const body = await readJson<CreateBody>(req);
-  const host = await currentHost(req); // la vaquita cobra a la CLABE del anfitrión con sesión
+  const host = await currentHost(req); // el cobro cobra a la CLABE del anfitrión con sesión
   // Sin cuenta para recibir, los demás marcarían todo y al final no podrían pagar: se pide desde el principio.
   if (!host) throw new HttpError(401, 'Para cobrar necesitas tu cuenta (es gratis y tarda un minuto). Así el dinero te llega a ti.');
   if (!host.bank_account_id && !host.is_owner) throw new HttpError(400, 'Antes de cobrar guarda tu CLABE en tu cuenta: ahí te llega el dinero.');
-  if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
+  if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de cobro inválido.');
   // Límites: CoDi acepta hasta $1,000,000 por cobro; nada de montos absurdos ni listas gigantes.
   if ((body.items ?? []).length > 100) throw new HttpError(400, 'Máximo 100 platillos por cuenta.');
   for (const i of body.items ?? []) {
@@ -49,7 +49,7 @@ export const POST = handle(async (req: Request) => {
   await enforce(host
     ? [{ key: `create:host:${host.id}`, max: 200, windowSec: DAY }]
     : [{ key: `create:ip:${ip}`, max: 15, windowSec: HOUR }, { key: `create:ip-day:${ip}`, max: 40, windowSec: DAY }],
-    'Creaste demasiadas vaquitas seguidas. Espera un rato.');
+    'Creaste demasiados cobros seguidos. Espera un rato.');
   // El título viaja como concepto del cobro CoDi: nada que parezca de un banco o una autoridad.
   assertSafeText(clean(body.title), 'El título');
   assertSafeText(clean(body.organizerName, 40), 'Tu nombre');
@@ -68,13 +68,13 @@ export const POST = handle(async (req: Request) => {
     if (items.length === 0) throw new HttpError(400, 'Agrega al menos un platillo.');
     const table = clean(body.tableLabel, 20);
     if (!table) throw new HttpError(400, 'Escribe el número o nombre de la mesa.');
-    await insert('vaquitas', {
+    await insert('bills', {
       id, kind: 'cuenta', mode: 'restaurant', table_label: table, title: `Mesa ${table}`,
       organizer_name: host.name, tip_percent: 0, organizer_pays: 'before',
     });
-    await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host.id });
+    await insert('bill_secrets', { bill_id: id, admin_token: token, host_id: host.id });
     await insert('items', items.map((i, position) => ({
-      vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
+      bill_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
       line_total_cents: i.lineTotalCents, position,
     })));
     return json({ id, adminToken: token, participantId: null });
@@ -89,14 +89,14 @@ export const POST = handle(async (req: Request) => {
     const tip = Math.min(30, Math.max(0, Math.round(Number(body.tipPercent ?? 10)) || 0));
 
     const organizerPays = body.organizerPays === 'after' ? 'after' : 'before';
-    await insert('vaquitas', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip, organizer_pays: organizerPays });
-    await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host?.id ?? null });
+    await insert('bills', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip, organizer_pays: organizerPays });
+    await insert('bill_secrets', { bill_id: id, admin_token: token, host_id: host?.id ?? null });
     await insert('items', items.map((i, position) => ({
-      vaquita_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
+      bill_id: id, name: clean(i.name, 80), quantity: Math.max(1, Math.floor(i.quantity || 1)),
       line_total_cents: i.lineTotalCents, position,
     })));
     const me = newParticipantToken();
-    const organizer = await insert('participants', { vaquita_id: id, name: organizerName, is_organizer: true, secret_hash: me.hash });
+    const organizer = await insert('participants', { bill_id: id, name: organizerName, is_organizer: true, secret_hash: me.hash });
     return json({ id, adminToken: token, participantId: organizer[0].id, participantToken: me.token });
   }
 
@@ -130,14 +130,14 @@ export const POST = handle(async (req: Request) => {
   }
 
   const now = new Date().toISOString();
-  await insert('vaquitas', {
+  await insert('bills', {
     id, kind: 'renta', title: clean(body.title) || 'Renta del mes', organizer_name: organizerName,
     status: 'collecting', total_cents: rent.totalCents, closed_at: now,
   });
-  await insert('vaquita_secrets', { vaquita_id: id, admin_token: token, host_id: host?.id ?? null });
+  await insert('bill_secrets', { bill_id: id, admin_token: token, host_id: host?.id ?? null });
   const me = newParticipantToken();
   const inserted = await insert('participants', people.map((p, i) => ({
-    vaquita_id: id, name: p.name, is_organizer: p.is_organizer, amount_cents: amounts[i],
+    bill_id: id, name: p.name, is_organizer: p.is_organizer, amount_cents: amounts[i],
     secret_hash: p.is_organizer ? me.hash : null, // cada roomie reclama su lugar desde su celular
     status: p.is_organizer || amounts[i] === 0 ? 'paid' : 'pending',
     paid_at: p.is_organizer || amounts[i] === 0 ? now : null,

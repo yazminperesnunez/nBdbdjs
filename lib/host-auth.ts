@@ -2,7 +2,7 @@
 // guardado solo como hash. Sin dependencias: node:crypto.
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
-export const HOST_COOKIE = 'vaquita_host';
+export const HOST_COOKIE = 'quackpay_host';
 export const SESSION_DAYS = 30; // también vence del lado del servidor (host_sessions.expires_at)
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;

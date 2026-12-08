@@ -2,7 +2,7 @@
 // (y, si hace falta, verificarlo en el CEP de Banxico con la clave de rastreo SPEI).
 
 export interface Comprobante {
-  vaquitaTitle: string;
+  billTitle: string;
   kind: 'cuenta' | 'renta';
   period: string | null;          // 'YYYY-MM' en rentas mensuales
   payerName: string;              // quién pagó
@@ -28,15 +28,15 @@ export function buildComprobante(input: {
   numRef: string | null;
   participantName: string;
   organizerName: string;
-  vaquita: { title: string; kind: 'cuenta' | 'renta'; period?: string | null };
+  bill: { title: string; kind: 'cuenta' | 'renta'; period?: string | null };
   receiverAccountLast4: string | null;
 }): Comprobante {
   const raw = (input.tx.raw ?? {}) as { demo?: boolean; description?: string; metadata?: { clabe?: string; trackingKey?: string; description?: string } };
   const isTest = Boolean(raw.demo) || input.tx.pey_transaction_id.startsWith('demo_');
   return {
-    vaquitaTitle: input.vaquita.title,
-    kind: input.vaquita.kind,
-    period: input.vaquita.period ?? null,
+    billTitle: input.bill.title,
+    kind: input.bill.kind,
+    period: input.bill.period ?? null,
     payerName: input.participantName,
     receiverName: input.organizerName,
     amountCents: input.tx.amount_cents,
@@ -46,7 +46,7 @@ export function buildComprobante(input: {
     transactionId: input.tx.pey_transaction_id,
     payerAccountLast4: last4(raw.metadata?.clabe),
     receiverAccountLast4: input.receiverAccountLast4,
-    concept: `QuackPay ${input.vaquita.title}`.slice(0, 40),
+    concept: `QuackPay ${input.bill.title}`.slice(0, 40),
     isTest,
   };
 }
@@ -54,7 +54,7 @@ export function buildComprobante(input: {
 /** Texto para compartir por WhatsApp o guardar. */
 export function comprobanteText(c: Comprobante, formatMoney: (cents: number) => string, formatDate: (iso: string) => string): string {
   const lines = [
-    `🧾 Comprobante de pago CoDi · ${c.vaquitaTitle}`,
+    `🧾 Comprobante de pago CoDi · ${c.billTitle}`,
     `${c.payerName} pagó ${formatMoney(c.amountCents)} a ${c.receiverName}`,
     `Fecha: ${formatDate(c.paidAt)}`,
   ];

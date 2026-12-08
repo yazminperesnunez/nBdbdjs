@@ -51,11 +51,11 @@ export async function getJson<T = unknown>(url: string, headers: Record<string, 
   return data as T;
 }
 
-export const adminKey = (id: string) => `vaquita:${id}:admin`;
-export const meKey = (id: string) => `vaquita:${id}:me`;
-export const meTokenKey = (id: string) => `vaquita:${id}:me-token`;
+export const adminKey = (id: string) => `quackpay:${id}:admin`;
+export const meKey = (id: string) => `quackpay:${id}:me`;
+export const meTokenKey = (id: string) => `quackpay:${id}:me-token`;
 
-/** Headers que prueban quién eres en esta vaquita: tu token de participante y/o el de organizador. */
+/** Headers que prueban quién eres en este cobro: tu token de participante y/o el de organizador. */
 export function creds(id: string): Record<string, string> {
   const h: Record<string, string> = {};
   const t = store.get(meTokenKey(id));
@@ -71,8 +71,8 @@ export function rememberMe(id: string, participantId: string, token: string | nu
   if (token) store.set(meTokenKey(id), token);
 }
 // Renta mensual: el organizador y cada roomie se reconocen en todos los meses de la misma serie.
-export const seriesAdminKey = (seriesId: string) => `vaquita:serie:${seriesId}:admin`;
-export const seriesNameKey = (seriesId: string) => `vaquita:serie:${seriesId}:nombre`;
+export const seriesAdminKey = (seriesId: string) => `quackpay:serie:${seriesId}:admin`;
+export const seriesNameKey = (seriesId: string) => `quackpay:serie:${seriesId}:nombre`;
 
 /** Reduce la foto en el teléfono antes de subirla (más rápido y barato de leer). */
 export async function downscaleImage(file: File, maxSide = 1600): Promise<{ base64: string; mediaType: string }> {

@@ -9,7 +9,7 @@ const fmtDate = (iso: string) =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Mexico_City' });
 
 /** Botón "Ver comprobante" que despliega el comprobante del pago con su clave de rastreo SPEI. */
-export default function ComprobanteCard({ vaquitaId, participantId, label = 'Ver comprobante' }: { vaquitaId: string; participantId: string; label?: string }) {
+export default function ComprobanteCard({ billId, participantId, label = 'Ver comprobante' }: { billId: string; participantId: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Comprobante | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,11 +17,11 @@ export default function ComprobanteCard({ vaquitaId, participantId, label = 'Ver
 
   useEffect(() => {
     if (!open || data) return;
-    fetch(`/api/vaquitas/${vaquitaId}/participants/${participantId}/comprobante`, { headers: creds(vaquitaId), cache: 'no-store' })
+    fetch(`/api/bills/${billId}/participants/${participantId}/comprobante`, { headers: creds(billId), cache: 'no-store' })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? 'No se pudo cargar'); return j as Comprobante; })
       .then(setData)
       .catch((e: Error) => setError(e.message));
-  }, [open, data, vaquitaId, participantId]);
+  }, [open, data, billId, participantId]);
 
   async function copy(text: string, what: string) {
     try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(null), 1500); } catch { /* sin portapapeles */ }

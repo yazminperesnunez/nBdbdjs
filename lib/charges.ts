@@ -5,12 +5,12 @@ import { env } from './env';
 import { HttpError } from './http';
 import { numRef } from './ids';
 import { pey, PeyError } from './pey';
-import { getSecrets } from './vaquitas';
+import { getSecrets } from './bills';
 import { receivingAccountFor } from './hosts';
 
 export interface ChargeRequest {
-  vaquitaId: string;
-  vaquitaTitle: string;
+  billId: string;
+  billTitle: string;
   participantId: string;
   amountCents: number;
   method: 'pn' | 'qr';
@@ -36,14 +36,14 @@ export async function createCodiCharge(req: ChargeRequest): Promise<ChargeResult
   const phone = (req.phone ?? '').replace(/\D/g, '').slice(-10);
   if (req.method === 'pn' && !/^[0-9]{10}$/.test(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
   // Títulos viejos (de antes del filtro) que parezcan de un banco o autoridad no salen como concepto.
-  const concept = (findBannedWord(req.vaquitaTitle) ? 'QuackPay' : `QuackPay ${req.vaquitaTitle}`).slice(0, 40);
+  const concept = (findBannedWord(req.billTitle) ? 'QuackPay' : `QuackPay ${req.billTitle}`).slice(0, 40);
   const ref = numRef();
   const expiration = Math.max(360, req.expirationSec ?? env.peyChargeExpiration);
 
   // Modo demo: no llama a pey; el botón "Simular pago" confirma.
   if (env.demoMode) {
     const { data: charge, error } = await db().from('charges').insert({
-      participant_id: req.participantId, vaquita_id: req.vaquitaId, kind: 'demo', amount_cents: req.amountCents, num_ref: ref,
+      participant_id: req.participantId, bill_id: req.billId, kind: 'demo', amount_cents: req.amountCents, num_ref: ref,
       phone_last4: req.method === 'pn' ? phone.slice(-4) : null,
     }).select().single();
     if (error) throw error;
@@ -52,18 +52,18 @@ export async function createCodiCharge(req: ChargeRequest): Promise<ChargeResult
   }
 
   // Solo se cobra a la CLABE propia de quien organiza (nunca a la cuenta de otra persona).
-  const secrets = await getSecrets(req.vaquitaId);
+  const secrets = await getSecrets(req.billId);
   const bankAccountId = await receivingAccountFor(secrets);
   if (!bankAccountId) throw new HttpError(400, 'Quien organiza todavía no registra su cuenta para recibir. Pídele que entre como anfitrión y guarde su CLABE.');
 
   const { data: charge, error } = await db().from('charges').insert({
-    participant_id: req.participantId, vaquita_id: req.vaquitaId, kind: req.method, amount_cents: req.amountCents, num_ref: ref,
+    participant_id: req.participantId, bill_id: req.billId, kind: req.method, amount_cents: req.amountCents, num_ref: ref,
     phone_last4: req.method === 'pn' ? phone.slice(-4) : null,
     expires_at: new Date(Date.now() + expiration * 1000).toISOString(),
   }).select().single();
   if (error) throw error;
 
-  const metadata = { participantId: req.participantId, vaquitaId: req.vaquitaId, chargeId: charge.id };
+  const metadata = { participantId: req.participantId, billId: req.billId, chargeId: charge.id };
   const amount = req.amountCents / 100;
 
   try {

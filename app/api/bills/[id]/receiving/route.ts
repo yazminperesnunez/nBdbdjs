@@ -2,14 +2,14 @@ import { db } from '@/lib/supabase-server';
 import { env } from '@/lib/env';
 import { handle, HttpError, json, readJson } from '@/lib/http';
 import { requireHost, toPublic, type Host } from '@/lib/hosts';
-import { assertAdmin } from '@/lib/vaquitas';
+import { assertAdmin } from '@/lib/bills';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** ¿A qué cuenta le llega el dinero de esta vaquita? (solo para quien organiza) */
+/** ¿A qué cuenta le llega el dinero de este cobro? (solo para quien organiza) */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const secrets = await assertAdmin(id, req.headers.get('x-admin-token'));
@@ -22,22 +22,22 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   return json({ linked: true, hostName: pub.name, clabeLast4: pub.clabeLast4, codiStatus: pub.codiStatus, canReceive: pub.canReceive, usesDefault: !host.bank_account_id && host.is_owner && Boolean(env.peyDefaultBankAccountId) });
 });
 
-/** "Recibir en mi cuenta": vincula esta vaquita al anfitrión con sesión. */
+/** "Recibir en mi cuenta": vincula este cobro al anfitrión con sesión. */
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { adminToken } = await readJson<{ adminToken?: string }>(req);
   const secrets = await assertAdmin(id, adminToken);
   const host = await requireHost(req);
   const current = (secrets as { host_id?: string | null }).host_id;
-  if (current && current !== host.id) throw new HttpError(409, 'Esta vaquita ya está ligada a otra cuenta de anfitrión.');
-  const { error } = await db().from('vaquita_secrets').update({ host_id: host.id }).eq('vaquita_id', id);
+  if (current && current !== host.id) throw new HttpError(409, 'Este cobro ya está ligado a otra cuenta de anfitrión.');
+  const { error } = await db().from('bill_secrets').update({ host_id: host.id }).eq('bill_id', id);
   if (error) throw error;
-  // También las demás vaquitas de la misma renta mensual
-  const { data: v } = await db().from('vaquitas').select('series_id').eq('id', id).single();
+  // También las demás bills de la misma renta mensual
+  const { data: v } = await db().from('bills').select('series_id').eq('id', id).single();
   if (v?.series_id) {
-    const { data: months } = await db().from('vaquitas').select('id').eq('series_id', v.series_id);
+    const { data: months } = await db().from('bills').select('id').eq('series_id', v.series_id);
     const ids = (months ?? []).map((m) => m.id);
-    if (ids.length) await db().from('vaquita_secrets').update({ host_id: host.id }).in('vaquita_id', ids).is('host_id', null);
+    if (ids.length) await db().from('bill_secrets').update({ host_id: host.id }).in('bill_id', ids).is('host_id', null);
   }
   return json({ linked: true, host: toPublic(host) });
 });

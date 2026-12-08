@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from './supabase-server';
 import { pey } from './pey';
-import { completeRestaurantIfCovered, recordPartialPayment, recordPayment } from './vaquitas';
+import { completeRestaurantIfCovered, recordPartialPayment, recordPayment } from './bills';
 import type { Transaction } from './pey/types';
 import { applyPhoneVerificationTx } from './phone-verify';
 
@@ -15,18 +15,18 @@ const toCents = (pesos: number | undefined) => Math.round((pesos ?? 0) * 100);
 export async function applyTransaction(tx: Transaction): Promise<boolean> {
   if (tx.status !== 'PAID') return false;
   const meta = tx.metadata?.externalMetadata ?? {}; // pey regresa todos los valores como string
-  // Cobro de $0.01 para verificar el celular de un anfitrión (no es pago de ninguna vaquita)
+  // Cobro de $0.01 para verificar el celular de un anfitrión (no es pago de ningun cobro)
   if (meta.kind === 'phone_verify') return applyPhoneVerificationTx(tx, meta);
   const participantId = meta.participantId;
-  const vaquitaId = meta.vaquitaId;
-  if (!participantId || !vaquitaId) {
+  const billId = meta.billId;
+  if (!participantId || !billId) {
     console.warn('pey: transacción sin participantId en metadata', { id: tx.id });
     return false;
   }
 
-  const { data: participant } = await db().from('participants').select('id, vaquita_id, amount_cents, paid_cents, status')
+  const { data: participant } = await db().from('participants').select('id, bill_id, amount_cents, paid_cents, status')
     .eq('id', participantId).maybeSingle();
-  if (!participant || participant.vaquita_id !== vaquitaId) {
+  if (!participant || participant.bill_id !== billId) {
     console.warn('pey: la transacción no corresponde a ningún participante', { id: tx.id });
     return false;
   }
@@ -55,7 +55,7 @@ export async function applyTransaction(tx: Transaction): Promise<boolean> {
   }
 
   await recordPayment(payment);
-  await completeRestaurantIfCovered(vaquitaId);
+  await completeRestaurantIfCovered(billId);
   return true;
 }
 

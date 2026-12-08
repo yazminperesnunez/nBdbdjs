@@ -1,14 +1,14 @@
 // Tipos compartidos entre cliente y servidor (filas de Supabase).
 
-export type VaquitaKind = 'cuenta' | 'renta';
-export type VaquitaStatus = 'selecting' | 'collecting' | 'complete';
+export type BillKind = 'cuenta' | 'renta';
+export type BillStatus = 'selecting' | 'collecting' | 'complete';
 
-export interface Vaquita {
+export interface Bill {
   id: string;
-  kind: VaquitaKind;
+  kind: BillKind;
   title: string;
   organizer_name: string;
-  status: VaquitaStatus;
+  status: BillStatus;
   tip_percent: number;
   total_cents: number;
   organizer_pays: 'before' | 'after'; // ¿el organizador paga la cuenta antes (y cobra después) o espera a juntar todo?
@@ -23,7 +23,7 @@ export interface Vaquita {
 
 export interface Item {
   id: string;
-  vaquita_id: string;
+  bill_id: string;
   name: string;
   quantity: number;
   line_total_cents: number;
@@ -32,7 +32,7 @@ export interface Item {
 
 export interface Participant {
   id: string;
-  vaquita_id: string;
+  bill_id: string;
   name: string;
   is_organizer: boolean;
   amount_cents: number | null;
@@ -47,7 +47,7 @@ export interface Participant {
 export interface Claim {
   participant_id: string;
   item_id: string;
-  vaquita_id: string;
+  bill_id: string;
   weight: number;
   locked_cents: number | null; // porción congelada de ese platillo
 }

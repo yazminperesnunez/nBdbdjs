@@ -6,7 +6,7 @@ import { HttpError } from './http';
 /** IP del cliente (Vercel pone la real primero en x-forwarded-for). Se guarda con hash, nunca en claro. */
 export function clientIpHash(req: Request): string {
   const raw = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || req.headers.get('x-real-ip') || 'desconocida';
-  return createHash('sha256').update(`vaquita:${raw}`).digest('base64url').slice(0, 22);
+  return createHash('sha256').update(`quackpay:${raw}`).digest('base64url').slice(0, 22);
 }
 
 export interface Rule { key: string; max: number; windowSec: number }

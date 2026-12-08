@@ -14,7 +14,7 @@ const LABEL: Record<string, string> = {
 };
 
 /** El organizador registra su CLABE para que los cobros CoDi lleguen directo a su cuenta. */
-export default function BankAccountPanel({ vaquitaId, adminToken }: { vaquitaId: string; adminToken: string }) {
+export default function BankAccountPanel({ billId, adminToken }: { billId: string; adminToken: string }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [clabe, setClabe] = useState('');
   const [name, setName] = useState('');
@@ -22,16 +22,16 @@ export default function BankAccountPanel({ vaquitaId, adminToken }: { vaquitaId:
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/vaquitas/${vaquitaId}/bank-account`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
+    fetch(`/api/bills/${billId}/bank-account`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { registered: false }))
       .then(setStatus)
       .catch(() => setStatus({ registered: false }));
-  }, [vaquitaId, adminToken]);
+  }, [billId, adminToken]);
 
   async function save() {
     setBusy(true); setError(null);
     try {
-      setStatus(await post<Status>(`/api/vaquitas/${vaquitaId}/bank-account`, { adminToken, clabe, name }));
+      setStatus(await post<Status>(`/api/bills/${billId}/bank-account`, { adminToken, clabe, name }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 

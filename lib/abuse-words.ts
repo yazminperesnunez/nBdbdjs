@@ -1,5 +1,5 @@
 // Palabras que no se permiten en títulos, nombres y mesas: el título viaja como concepto del cobro CoDi
-// a la app del banco de otra persona, y no queremos que Vaquita se use para suplantar al SAT, a un banco
+// a la app del banco de otra persona, y no queremos que QuackPay se use para suplantar al SAT, a un banco
 // o a una autoridad ("SAT multa", "Bloqueo de cuenta BBVA"…).
 
 const BANNED = [

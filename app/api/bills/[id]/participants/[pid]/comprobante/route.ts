@@ -1,7 +1,7 @@
 import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json } from '@/lib/http';
 import { buildComprobante } from '@/lib/comprobante';
-import { getSecrets, getVaquita } from '@/lib/vaquitas';
+import { getSecrets, getBill } from '@/lib/bills';
 import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ id: string; pid: string }> };
 /** Comprobante del pago CoDi de un participante: monto, fecha y clave de rastreo SPEI. */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id, pid } = await params;
-  const [vaquita, participant] = await Promise.all([getVaquita(id), requireParticipant(req, id, pid, { allowAdmin: true })]);
+  const [bill, participant] = await Promise.all([getBill(id), requireParticipant(req, id, pid, { allowAdmin: true })]);
   if (participant.status !== 'paid' || participant.is_organizer) throw new HttpError(404, 'Todavía no hay un pago registrado.');
 
   const { data: tx, error } = await db().from('pey_transactions')
@@ -30,8 +30,8 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
     tx,
     numRef: (charge as { num_ref?: string } | null)?.num_ref ?? null,
     participantName: participant.name,
-    organizerName: vaquita.organizer_name,
-    vaquita: { title: vaquita.title, kind: vaquita.kind, period: (vaquita as { period?: string | null }).period ?? null },
+    organizerName: bill.organizer_name,
+    bill: { title: bill.title, kind: bill.kind, period: (bill as { period?: string | null }).period ?? null },
     receiverAccountLast4: secrets.clabe_last4,
   }));
 });

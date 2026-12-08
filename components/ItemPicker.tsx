@@ -6,8 +6,8 @@ import { formatCents } from '@/lib/money';
 import Icon, { AvatarStack } from './Icon';
 import type { Claim, Item, Participant } from '@/lib/types';
 
-export default function ItemPicker({ vaquitaId, items, participants, claims, me, onChange, readOnly = false }: {
-  vaquitaId: string; items: Item[]; participants: Participant[]; claims: Claim[]; me: Participant; onChange: () => void;
+export default function ItemPicker({ billId, items, participants, claims, me, onChange, readOnly = false }: {
+  billId: string; items: Item[]; participants: Participant[]; claims: Claim[]; me: Participant; onChange: () => void;
   readOnly?: boolean; // ya congeló: ve los platillos pero no puede cambiarlos
 }) {
   const [pending, setPending] = useState<string | null>(null);
@@ -19,7 +19,7 @@ export default function ItemPicker({ vaquitaId, items, participants, claims, me,
   async function setWeight(itemId: string, weight: number) {
     setPending(itemId); setError(null);
     try {
-      await post(`/api/vaquitas/${vaquitaId}/claims`, { participantId: me.id, itemId, weight }, creds(vaquitaId));
+      await post(`/api/bills/${billId}/claims`, { participantId: me.id, itemId, weight }, creds(billId));
       onChange();
     } catch (e) { setError((e as Error).message); } finally { setPending(null); }
   }

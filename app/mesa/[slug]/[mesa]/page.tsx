@@ -18,13 +18,13 @@ export default async function Mesa({ params }: { params: Promise<{ slug: string;
     return <main className="center" style={{ paddingTop: 60 }}><h1>No encontramos este restaurante</h1><Link className="btn" href="/">Ir al inicio</Link></main>;
   }
 
-  const { data: open } = await db().from('vaquitas').select('id')
+  const { data: open } = await db().from('bills').select('id')
     .eq('mode', 'restaurant').eq('table_label', table).in('status', ['selecting', 'collecting'])
     .order('created_at', { ascending: false }).limit(20);
   const ids = (open ?? []).map((v) => v.id as string);
   if (ids.length) {
-    const { data: mine } = await db().from('vaquita_secrets').select('vaquita_id').in('vaquita_id', ids).eq('host_id', host.id);
-    const owned = new Set((mine ?? []).map((m) => m.vaquita_id as string));
+    const { data: mine } = await db().from('bill_secrets').select('bill_id').in('bill_id', ids).eq('host_id', host.id);
+    const owned = new Set((mine ?? []).map((m) => m.bill_id as string));
     const current = ids.find((id) => owned.has(id));
     if (current) redirect(`/v/${current}`);
   }
