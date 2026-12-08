@@ -48,6 +48,12 @@ export default function Home() {
 
       <RecentTables />
 
+      <Link href="/manual" className="action trust rise" style={{ marginTop: 12 }}>
+        <span className="ico-wrap"><Icon name="spark" size={24} /></span>
+        <span><span className="t">¿Primera vez? Mira cómo funciona</span><span className="d">Manual paso a paso, también en PDF</span></span>
+        <Icon name="chevron" className="go" />
+      </Link>
+
       <div className="trust-row" style={{ marginTop: 22 }}><Icon name="shield" size={16} /> Pagas en la app de tu banco. Aquí nunca escribes tarjetas.</div>
       <p className="center small" style={{ marginTop: 10 }}><Link href="/anfitrion">¿Tú recibes el dinero? Entra a tu cuenta</Link></p>
     </main>
