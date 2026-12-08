@@ -160,7 +160,7 @@ export default function VaquitaView({ id }: { id: string }) {
   };
 
   if (notFound) {
-    return <main className="center"><h1>No encontramos esta vaquita</h1><Link href="/" className="btn">Ir al inicio</Link></main>;
+    return <main className="center"><h1>No encontramos este cobro</h1><Link href="/" className="btn">Ir al inicio</Link></main>;
   }
   if (!data) {
     return (

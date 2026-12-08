@@ -10,15 +10,15 @@ export const isVaquitaId = (id: unknown): id is string => typeof id === 'string'
 export const isUuid = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 export async function getVaquita(id: string): Promise<Vaquita> {
-  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos esa vaquita.');
+  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos ese cobro.');
   const { data, error } = await db().from('vaquitas').select('*').eq('id', id).maybeSingle();
   if (error) throw error;
-  if (!data) throw new HttpError(404, 'No encontramos esa vaquita.');
+  if (!data) throw new HttpError(404, 'No encontramos ese cobro.');
   return data as Vaquita;
 }
 
 export async function getSecrets(id: string) {
-  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos esa vaquita.');
+  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos ese cobro.');
   const { data, error } = await db().from('vaquita_secrets').select('*').eq('vaquita_id', id).single();
   if (error) throw error;
   return data as { vaquita_id: string; admin_token: string; bank_account_id: string | null; clabe_last4: string | null; host_id: string | null };
@@ -37,7 +37,7 @@ export async function getParticipant(vaquitaId: string, participantId: unknown):
   const { data, error } = await db().from('participants').select('*')
     .eq('id', participantId).eq('vaquita_id', vaquitaId).maybeSingle();
   if (error) throw error;
-  if (!data) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
+  if (!data) throw new HttpError(404, 'No encontramos a esa persona en este cobro.');
   return data as Participant;
 }
 
@@ -65,7 +65,7 @@ async function loadVaquitaData(id: string) {
  */
 export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy: UnclaimedPolicy, assignTo?: string) {
   const vaquita = await getVaquita(id);
-  if (vaquita.status !== 'selecting') throw new HttpError(409, 'Esta vaquita ya está cerrada.');
+  if (vaquita.status !== 'selecting') throw new HttpError(409, 'Este cobro ya está cerrado.');
 
   const pre = await loadVaquitaData(id);
   const restaurant = vaquita.mode === 'restaurant';
@@ -84,7 +84,7 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
   const { data: flipped, error: flipErr } = await db().from('vaquitas')
     .update({ status: 'collecting', closed_at: now }).eq('id', id).eq('status', 'selecting').select('id');
   if (flipErr) throw flipErr;
-  if (!flipped || flipped.length === 0) throw new HttpError(409, 'Esta vaquita ya está cerrada.');
+  if (!flipped || flipped.length === 0) throw new HttpError(409, 'Este cobro ya está cerrado.');
 
   try {
     // 2) Leemos el estado definitivo (con los congelados que hayan entrado justo antes) y calculamos.
@@ -148,7 +148,7 @@ export async function lockParticipant(vaquitaId: string, participantId: string, 
     if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró: tu parte ya está calculada.');
     const { items, participants, claims } = await loadVaquitaData(vaquitaId);
     const me = participants.find((p) => p.id === participantId);
-    if (!me) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
+    if (!me) throw new HttpError(404, 'No encontramos a esa persona en este cobro.');
     if (me.is_organizer) throw new HttpError(400, 'Quien organiza paga al final.');
     if (me.locked_at) throw new HttpError(409, 'Ya congelaste tu parte.');
 

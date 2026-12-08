@@ -1,8 +1,8 @@
 {
-  "name": "vaquita",
+  "name": "quackpay",
   "version": "0.1.0",
   "private": true,
-  "description": "Divide la cuenta o la renta y cobra con CoDi (pey). Proyecto de hackatón.",
+  "description": "QuackPay: divide la cuenta o la renta y cobra con CoDi (pey), sin hacerte pato. Proyecto de hackatón.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

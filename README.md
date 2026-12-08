@@ -1,10 +1,12 @@
-# 🐮 Vaquita: divide y cobra con CoDi
+# 🦆 QuackPay: divide y cobra con CoDi
 
-**Nunca más le cobres a tus amigos.** Le tomas foto al ticket, cada quien toca lo que pidió y paga su parte con CoDi desde su celular. El dinero llega directo a la cuenta de quien pagó. El restaurante no cambia nada y los amigos no instalan nada.
+**Divide la cuenta. Sin hacerte pato.** Le tomas foto al ticket, cada quien toca lo que pidió y paga su parte con CoDi desde su celular. El dinero llega directo a la cuenta de quien pagó. El restaurante no cambia nada y los amigos no instalan nada.
 
 También sirve para **cobrar la renta a los roomies**: cada quien paga su parte con CoDi y tú ves la barra llenarse.
 
-> Proyecto de hackatón. Web app (PWA) en Next.js + Supabase + [pey](https://pey.mx/api-codi) (API de CoDi®).
+> Proyecto de hackatón. Web app (PWA) en Next.js + Supabase + [pey](https://pey.mx/api-codi) (API de CoDi®). En vivo en [quackpay.vercel.app](https://quackpay.vercel.app).
+>
+> QuackPay antes se llamaba «Vaquita». Por compatibilidad, las rutas de la API (`/api/vaquitas`), las tablas de la base de datos y algunos nombres internos del código conservan ese nombre.
 
 ---
 
@@ -36,7 +38,7 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 | Mejora | Qué hace |
 |---|---|
 | Teléfono sin CoDi | Si pey responde que el número no está registrado en Banxico, la app lo explica y ofrece **Pagar con QR** o **Ya lo activé, reintentar**. |
-| **Ya terminé, pagar mi parte** | Cada persona congela y paga su parte sin esperar al organizador. La función SQL `lock_participant` lo aplica con un lock por vaquita y una huella (`lockSnapshot`) para que dos personas congelando el mismo platillo nunca cobren de más. |
+| **Ya terminé, pagar mi parte** | Cada persona congela y paga su parte sin esperar al organizador. La función SQL `lock_participant` lo aplica con un lock por cobro y una huella (`lockSnapshot`) para que dos personas congelando el mismo platillo nunca cobren de más. |
 | Platillos sin dueño | Al cerrar, el organizador elige: repartir entre los que faltan, quedárselo o asignarlo a alguien. |
 | Organizador paga antes o después | `organizer_pays`: "pago con mi tarjeta y cobro después" o "espero a juntar todo". |
 | Avisos en vivo | "💸 Ana te pagó $412" con sonido (Web Audio) y vibración. |
@@ -60,10 +62,10 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 ## Cuentas de anfitrión (para que cualquiera la use)
 
 - Cualquiera se registra en **/anfitrion** con su **celular y un PIN de 6 dígitos** (el PIN se guarda con hash scrypt; 5 intentos fallidos bloquean 15 min). Sesión en cookie httpOnly.
-- Guarda su **CLABE una sola vez**: se registra en pey y sirve para todas sus vaquitas (y para todos los meses de su renta). Banxico la activa en hasta 5 días hábiles; el aviso `bank.account.updated` actualiza su estado.
-- Las vaquitas que crea con sesión cobran a su CLABE. Una vaquita sin anfitrión puede dividir, pero **no cobra** hasta que su organizador la conecte a su cuenta.
+- Guarda su **CLABE una sola vez**: se registra en pey y sirve para todos sus cobros (y para todos los meses de su renta). Banxico la activa en hasta 5 días hábiles; el aviso `bank.account.updated` actualiza su estado.
+- Los cobros que crea con sesión llegan a su CLABE. Un cobro sin anfitrión puede dividir, pero **no cobra** hasta que su organizador lo conecte a su cuenta.
 - La cuenta por defecto (`PEY_DEFAULT_BANK_ACCOUNT_ID`) solo la usa el anfitrión marcado `is_owner = true`: el dinero de un desconocido nunca llega a otra persona.
-- Desde cualquier celular, el anfitrión ve y administra **Mis vaquitas**.
+- Desde cualquier celular, el anfitrión ve y administra **Mis cobros**.
 - Migración: `supabase/migrations/20261207_anfitriones.sql`.
 
 ## Modo restaurante (convive con el de amigos)
@@ -131,7 +133,7 @@ npm run typecheck
 4. **Cobro (30 s):** cierras la cuenta. Un compañero pone su celular, le llega el cobro CoDi a su app del banco, lo aprueba (**$0.01 real**) y la barra se llena sola.
 5. **Cierre (20 s):** "CoDi tiene millones de usuarios pero casi nadie lo usa: le faltaba un momento cotidiano. Nosotros se lo damos. Y el mismo motor sirve para renta, tandas y préstamos entre familia."
 
-**Tip:** ten una vaquita ya creada en otra pestaña por si el internet del lugar falla.
+**Tip:** ten un cobro ya creado en otra pestaña por si el internet del lugar falla.
 
 ---
 

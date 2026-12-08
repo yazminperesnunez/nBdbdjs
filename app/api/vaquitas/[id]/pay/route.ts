@@ -32,7 +32,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const participant = await requireParticipant(req, id, body.participantId);
   // Se puede pagar cuando el organizador cerró, o antes si la persona ya congeló su parte ("Ya terminé").
   const canPay = vaquita.status === 'collecting' || (vaquita.status === 'selecting' && Boolean(participant.locked_at));
-  if (!canPay) throw new HttpError(409, vaquita.status === 'complete' ? 'Esta vaquita ya está completa.' : 'El organizador todavía no cierra la cuenta.');
+  if (!canPay) throw new HttpError(409, vaquita.status === 'complete' ? 'Este cobro ya está pagado completo.' : 'El organizador todavía no cierra la cuenta.');
 
   if (participant.status === 'paid') throw new HttpError(409, 'Ya pagaste tu parte.');
   // Si un pago llegó incompleto, solo se cobra lo que falta.

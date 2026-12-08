@@ -29,7 +29,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const secrets = await assertAdmin(id, adminToken);
   const host = await requireHost(req);
   const current = (secrets as { host_id?: string | null }).host_id;
-  if (current && current !== host.id) throw new HttpError(409, 'Esta vaquita ya está ligada a otra cuenta de anfitrión.');
+  if (current && current !== host.id) throw new HttpError(409, 'Este cobro ya está ligado a otra cuenta de anfitrión.');
   const { error } = await db().from('vaquita_secrets').update({ host_id: host.id }).eq('vaquita_id', id);
   if (error) throw error;
   // También las demás vaquitas de la misma renta mensual

@@ -107,7 +107,7 @@ export default function Anfitrion() {
   async function linkVaquita() {
     if (!linkId) return;
     const token = store.get(adminKey(linkId));
-    if (!token) { setError('Abre esta página desde el celular donde creaste la vaquita.'); return; }
+    if (!token) { setError('Abre esta página desde el celular donde creaste el cobro.'); return; }
     setBusy(true); setError(null);
     try {
       await post(`/api/vaquitas/${linkId}/receiving`, { adminToken: token });
@@ -163,7 +163,7 @@ export default function Anfitrion() {
         <div className="hero center">
           <span className="ico-chip" style={{ width: 64, height: 64, borderRadius: 20, margin: '0 auto' }}><Icon name="users" size={30} /></span>
           <h1>Cuenta de anfitrión</h1>
-          <p className="muted">Organiza vaquitas y recibe el dinero directo en tu cuenta. Tu CLABE se guarda una sola vez.</p>
+          <p className="muted">Organiza cuentas y rentas, y recibe el dinero directo en tu banco. Tu CLABE se guarda una sola vez.</p>
         </div>
         <div className="chips" style={{ justifyContent: 'center' }}>
           <button className="chip" aria-pressed={mode === 'register'} onClick={() => setMode('register')}>Soy nuevo</button>
@@ -245,14 +245,14 @@ export default function Anfitrion() {
 
       {linkId && !linked && (
         <div className="card stack">
-          <h2>¿Recibir el dinero de esta vaquita en tu cuenta?</h2>
+          <h2>¿Recibir el dinero de este cobro en tu cuenta?</h2>
           <button className="btn" disabled={busy} onClick={linkVaquita}>Sí, recibir en mi cuenta</button>
         </div>
       )}
       {linked && linkId && (
         <div className="card stack center">
-          <p className="success" style={{ margin: 0 }}>✓ Listo: esa vaquita cobra a tu cuenta.</p>
-          <Link className="btn secondary" href={`/v/${linkId}`}>Volver a la vaquita</Link>
+          <p className="success" style={{ margin: 0 }}>✓ Listo: ese cobro llega a tu cuenta.</p>
+          <Link className="btn secondary" href={`/v/${linkId}`}>Volver al cobro</Link>
         </div>
       )}
 
@@ -287,7 +287,7 @@ export default function Anfitrion() {
           <p className="success small" style={{ margin: 0 }}>Recibes en la cuenta principal de QuackPay.</p>
         ) : (
           host.phoneVerified && <>
-            <p className="small muted" style={{ margin: 0 }}>Guárdala una sola vez. Los pagos CoDi de tus vaquitas llegan directo aquí; la app nunca toca tu dinero.</p>
+            <p className="small muted" style={{ margin: 0 }}>Guárdala una sola vez. Los pagos CoDi de tus cobros llegan directo aquí; la app nunca toca tu dinero.</p>
             <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} />
           </>
         )}
@@ -324,7 +324,7 @@ export default function Anfitrion() {
 
       {vaquitas.length > 0 && (
         <div className="card">
-          <h2>{isRestaurant ? 'Cuentas de mesa' : 'Mis vaquitas'}</h2>
+          <h2>{isRestaurant ? 'Cuentas de mesa' : 'Mis cobros'}</h2>
           <ul className="people">
             {vaquitas.map((v) => (
               <li key={v.id}>

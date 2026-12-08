@@ -48,7 +48,7 @@ export default function ReceivingPanel({ vaquitaId, adminToken }: { vaquitaId: s
       {info.linked ? (
         <p className="notice small" style={{ margin: 0 }}>Tu cuenta de anfitrión todavía no tiene CLABE. Guárdala para poder cobrar.</p>
       ) : (
-        <p className="small muted" style={{ margin: 0 }}>Para cobrar necesitas tu cuenta de anfitrión con tu CLABE. Se hace una sola vez y sirve para todas tus vaquitas.</p>
+        <p className="small muted" style={{ margin: 0 }}>Para cobrar necesitas tu cuenta de anfitrión con tu CLABE. Se hace una sola vez y sirve para todos tus cobros.</p>
       )}
       {!info.linked && hostLogged ? (
         <button className="btn" disabled={busy} onClick={link}>Recibir en mi cuenta de anfitrión</button>

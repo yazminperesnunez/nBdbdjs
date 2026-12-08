@@ -22,7 +22,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'Esta cuenta ya se cerró. Pide al organizador que te agregue.');
 
   const { count } = await db().from('participants').select('id', { count: 'exact', head: true }).eq('vaquita_id', id);
-  if ((count ?? 0) >= 30) throw new HttpError(400, 'La vaquita ya está llena.');
+  if ((count ?? 0) >= 30) throw new HttpError(400, 'Este cobro ya está lleno (máximo 30 personas).');
 
   const { token, hash } = newParticipantToken();
   const { data, error } = await db().from('participants').insert({ vaquita_id: id, name: clean, secret_hash: hash }).select('id').single();

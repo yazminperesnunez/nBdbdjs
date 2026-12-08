@@ -16,7 +16,7 @@ const PARTICIPANT_COLS = 'id, vaquita_id, name, is_organizer, amount_cents, stat
  */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
-  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos esta vaquita.');
+  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos este cobro.');
   await enforce([{ key: `state:ip:${clientIpHash(req)}`, max: 240, windowSec: MIN }], 'Demasiadas consultas. Espera un momento.');
   const [v, i, p, c] = await Promise.all([
     db().from('vaquitas').select('*').eq('id', id).maybeSingle(),
@@ -25,7 +25,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
     db().from('claims').select('participant_id, item_id, vaquita_id, weight, locked_cents').eq('vaquita_id', id),
   ]);
   if (v.error) throw v.error;
-  if (!v.data) throw new HttpError(404, 'No encontramos esta vaquita.');
+  if (!v.data) throw new HttpError(404, 'No encontramos este cobro.');
   const participants = ((p.data ?? []) as Array<Record<string, unknown>>).map(({ secret_hash, ...rest }) => ({ ...rest, claimed: Boolean(secret_hash) }));
   return Response.json({ vaquita: v.data, items: i.data ?? [], participants, claims: c.data ?? [] }, { headers: { 'Cache-Control': 'no-store' } });
 });

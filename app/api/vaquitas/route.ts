@@ -35,7 +35,7 @@ export const POST = handle(async (req: Request) => {
   // Sin cuenta para recibir, los demás marcarían todo y al final no podrían pagar: se pide desde el principio.
   if (!host) throw new HttpError(401, 'Para cobrar necesitas tu cuenta (es gratis y tarda un minuto). Así el dinero te llega a ti.');
   if (!host.bank_account_id && !host.is_owner) throw new HttpError(400, 'Antes de cobrar guarda tu CLABE en tu cuenta: ahí te llega el dinero.');
-  if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
+  if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de cobro inválido.');
   // Límites: CoDi acepta hasta $1,000,000 por cobro; nada de montos absurdos ni listas gigantes.
   if ((body.items ?? []).length > 100) throw new HttpError(400, 'Máximo 100 platillos por cuenta.');
   for (const i of body.items ?? []) {
@@ -49,7 +49,7 @@ export const POST = handle(async (req: Request) => {
   await enforce(host
     ? [{ key: `create:host:${host.id}`, max: 200, windowSec: DAY }]
     : [{ key: `create:ip:${ip}`, max: 15, windowSec: HOUR }, { key: `create:ip-day:${ip}`, max: 40, windowSec: DAY }],
-    'Creaste demasiadas vaquitas seguidas. Espera un rato.');
+    'Creaste demasiados cobros seguidos. Espera un rato.');
   // El título viaja como concepto del cobro CoDi: nada que parezca de un banco o una autoridad.
   assertSafeText(clean(body.title), 'El título');
   assertSafeText(clean(body.organizerName, 40), 'Tu nombre');

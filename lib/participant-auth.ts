@@ -38,10 +38,10 @@ export async function requireAdmin(req: Request, vaquitaId: string) {
  */
 export async function requireParticipant(req: Request, vaquitaId: string, participantId: unknown, opts: { allowAdmin?: boolean } = {}): Promise<Participant> {
   if (typeof participantId !== 'string' || !participantId) throw new HttpError(400, 'Falta participantId.');
-  if (!isUuid(participantId) || !isVaquitaId(vaquitaId)) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
+  if (!isUuid(participantId) || !isVaquitaId(vaquitaId)) throw new HttpError(404, 'No encontramos a esa persona en este cobro.');
   const { data, error } = await db().from('participants').select('*').eq('id', participantId).eq('vaquita_id', vaquitaId).maybeSingle();
   if (error) throw error;
-  if (!data) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
+  if (!data) throw new HttpError(404, 'No encontramos a esa persona en este cobro.');
   const p = data as Participant & { secret_hash: string | null };
   const token = req.headers.get('x-participant-token') ?? '';
   if (token && p.secret_hash && safeEq(hashParticipantToken(token), p.secret_hash)) return p;
