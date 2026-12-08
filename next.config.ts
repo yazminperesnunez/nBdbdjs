@@ -31,6 +31,16 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // La dirección vieja (vaquita-codi) manda a la nueva (quackpay). Las rutas /api se quedan donde están:
+  // el webhook de pey sigue llegando sin redirecciones.
+  async redirects() {
+    return [{
+      source: '/:path((?!api/).*)',
+      has: [{ type: 'host', value: 'vaquita-codi.vercel.app' }],
+      destination: 'https://quackpay.vercel.app/:path',
+      permanent: true,
+    }];
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
