@@ -11,6 +11,7 @@ import {
 } from './host-auth';
 import { DAY, HOUR, MIN, clientIpHash, enforce } from './rate-limit';
 import { assertSafeText } from './abuse';
+import { emailTemplates, isValidEmail, sendEmail } from './email';
 
 // Anfitrión = quien organiza vaquitas y recibe el dinero. Se registra una vez con su celular y un PIN,
 // y su CLABE queda guardada (registrada en pey) para todas sus vaquitas.
@@ -35,6 +36,9 @@ export interface Host {
   pending_clabe_last4: string | null;
   pending_account_holder: string | null;
   pending_since: string | null;
+  phone_verified_at: string | null;
+  email: string | null;
+  codi_notified_at: string | null;
 }
 
 export interface PublicHost {
@@ -49,6 +53,8 @@ export interface PublicHost {
   slug: string | null;
   tablesCount: number;
   pendingClabe: { last4: string | null; appliesAt: string } | null; // cambio de CLABE en espera de 24 h
+  phoneVerified: boolean;    // aprobó el cobro CoDi de $0.01 a su número
+  email: string | null;      // correo de avisos (solo lo ve el propio anfitrión)
 }
 
 const secure = () => env.appUrl.startsWith('https://');
@@ -61,6 +67,8 @@ export function toPublic(h: Host): PublicHost {
     pendingClabe: h.pending_bank_account_id && h.pending_since
       ? { last4: h.pending_clabe_last4, appliesAt: new Date(new Date(h.pending_since).getTime() + CLABE_CHANGE_DELAY_MS).toISOString() }
       : null,
+    phoneVerified: Boolean(h.phone_verified_at),
+    email: h.email ?? null,
   };
 }
 
@@ -113,7 +121,7 @@ export function slugify(name: string, suffix: string): string {
 /** RFC: 12 caracteres = persona moral, 13 = persona física. */
 export const isValidRfc = (rfc: string) => /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfc);
 
-export async function registerHost(req: Request, input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string }): Promise<{ host: Host; cookie: string }> {
+export async function registerHost(req: Request, input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string; email?: string }): Promise<{ host: Host; cookie: string }> {
   // Límite por IP: nadie llena la base de cuentas falsas.
   const ip = clientIpHash(req);
   await enforce([{ key: `register:ip:${ip}`, max: 5, windowSec: HOUR }, { key: `register:ip-day:${ip}`, max: 15, windowSec: DAY }]);
@@ -127,9 +135,11 @@ export async function registerHost(req: Request, input: { name: string; phone: s
   assertSafeText(name, kind === 'restaurant' ? 'El nombre del restaurante' : 'Tu nombre');
   if (!isValidPhone(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
   if (!isValidPin(input.pin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar (nada de 123456 o 111111).');
+  const email = (input.email ?? '').trim().toLowerCase();
+  if (email && !isValidEmail(email)) throw new HttpError(400, 'Ese correo no parece válido.');
 
   const { data, error } = await db().from('hosts').insert({
-    name, phone, pin_hash: hashPin(input.pin), kind, tax_id: taxId || null,
+    name, phone, pin_hash: hashPin(input.pin), kind, tax_id: taxId || null, email: email || null,
     slug: kind === 'restaurant' ? slugify(name, shortId(4)) : null,
     tables_count: kind === 'restaurant' ? 10 : 0,
   }).select('*').single();
@@ -185,6 +195,8 @@ export async function changePin(req: Request, host: Host, input: { currentPin: s
   if (error) throw error;
   await closeSessions(host.id, req); // cierra los demás celulares
   await logEvent(host.id, 'pin_changed');
+  const t = emailTemplates.pinChanged(host.name);
+  await sendEmail(host.email, t.subject, t.title, t.body, { label: 'Abrir mi cuenta', url: `${env.appUrl}/anfitrion` });
 }
 
 export async function logoutHost(req: Request): Promise<string> {
@@ -202,6 +214,7 @@ export const CLABE_CHANGE_DELAY_MS = 24 * 60 * 60 * 1000;
  *   las demás sesiones y se muestra un aviso en la cuenta para cancelarlo si no fue el dueño.
  */
 export async function saveHostClabe(req: Request, host: Host, input: { clabe: string; holder: string; pin: string }): Promise<Host> {
+  if (!host.phone_verified_at) throw new HttpError(403, 'Primero verifica tu celular con el cobro CoDi de $0.01. Así sabemos que la cuenta es tuya.');
   await confirmPin(req, host, input.pin);
   const clabe = input.clabe.replace(/\D/g, '');
   const holder = input.holder.trim().slice(0, 80);
@@ -228,6 +241,8 @@ export async function saveHostClabe(req: Request, host: Host, input: { clabe: st
   if (error) throw error;
   await closeSessions(host.id, req);
   await logEvent(host.id, 'clabe_change_requested', `···${host.clabe_last4} → ···${clabeLast4(clabe)}`);
+  const t = emailTemplates.clabeChangeRequested(host.name, host.clabe_last4, clabeLast4(clabe));
+  await sendEmail(host.email, t.subject, t.title, t.body, { label: 'Revisar mi cuenta', url: `${env.appUrl}/anfitrion` });
   return data as Host;
 }
 
@@ -248,11 +263,40 @@ export async function applyPendingClabe(host: Host): Promise<Host> {
   if (Date.now() - new Date(host.pending_since).getTime() < CLABE_CHANGE_DELAY_MS) return host;
   const { data, error } = await db().from('hosts').update({
     bank_account_id: host.pending_bank_account_id, clabe_last4: host.pending_clabe_last4, account_holder: host.pending_account_holder,
-    codi_status: null, pending_bank_account_id: null, pending_clabe_last4: null, pending_account_holder: null, pending_since: null,
+    codi_status: null, codi_notified_at: null, pending_bank_account_id: null, pending_clabe_last4: null, pending_account_holder: null, pending_since: null,
   }).eq('id', host.id).eq('pending_bank_account_id', host.pending_bank_account_id).select('*').maybeSingle();
   if (error) throw error;
   if (data) await logEvent(host.id, 'clabe_change_applied', `···${host.pending_clabe_last4}`);
   return (data as Host) ?? host;
+}
+
+/**
+ * Banxico activó la CLABE del anfitrión: aviso UNA sola vez (en la app y por correo).
+ * Atómico: el webhook y la consulta de la pantalla pueden llegar al mismo tiempo.
+ */
+export async function notifyCodiActive(hostId: string) {
+  const { data } = await db().from('hosts').update({ codi_notified_at: new Date().toISOString() })
+    .eq('id', hostId).is('codi_notified_at', null).select('id, name, email, clabe_last4');
+  const h = data?.[0];
+  if (!h) return;
+  await logEvent(h.id, 'codi_active', h.clabe_last4 ? `···${h.clabe_last4}` : undefined);
+  const t = emailTemplates.codiActive(h.name, h.clabe_last4);
+  await sendEmail(h.email, t.subject, t.title, t.body, { label: 'Ver mi cuenta', url: `${env.appUrl}/anfitrion` });
+}
+
+/** Cambiar el correo de avisos (pide PIN; avisa al correo anterior para que nadie lo cambie a escondidas). */
+export async function setHostEmail(req: Request, host: Host, input: { email: string; pin: string }): Promise<Host> {
+  await confirmPin(req, host, input.pin);
+  const email = input.email.trim().toLowerCase();
+  if (email && !isValidEmail(email)) throw new HttpError(400, 'Ese correo no parece válido.');
+  const { data, error } = await db().from('hosts').update({ email: email || null }).eq('id', host.id).select('*').single();
+  if (error) throw error;
+  await logEvent(host.id, 'email_changed', email ? email.replace(/^(.).*(@.*)$/, '$1···$2') : 'sin correo');
+  if (host.email && host.email !== email) {
+    const t = emailTemplates.emailChanged(host.name, email || 'ningún correo');
+    await sendEmail(host.email, t.subject, t.title, t.body);
+  }
+  return data as Host;
 }
 
 /** Avisos recientes de la cuenta (últimos 7 días): cambios de CLABE, de PIN, cierres de sesión. */
@@ -270,6 +314,7 @@ export async function refreshHostStatus(host: Host): Promise<Host> {
     const account = await pey().getBankAccount(host.bank_account_id);
     if (account.codiStatus !== host.codi_status) {
       await db().from('hosts').update({ codi_status: account.codiStatus }).eq('id', host.id);
+      if (account.codiStatus === 'ACTIVE') await notifyCodiActive(host.id);
       return { ...host, codi_status: account.codiStatus };
     }
   } catch (e) {

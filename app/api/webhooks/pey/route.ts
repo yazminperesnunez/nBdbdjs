@@ -2,6 +2,7 @@ import { db } from '@/lib/supabase-server';
 import { env } from '@/lib/env';
 import { pey } from '@/lib/pey';
 import { applyTransaction } from '@/lib/payments';
+import { notifyCodiActive } from '@/lib/hosts';
 import { InvalidWebhookError, readWebhookHeaders, verifyPeyWebhook } from '@/lib/pey/webhook';
 import type { PeyWebhookEvent } from '@/lib/pey/types';
 
@@ -45,7 +46,12 @@ export async function POST(req: Request): Promise<Response> {
       }
       case 'bank.account.updated':
         // Banxico activó (o rechazó) la CLABE de un anfitrión.
-        await db().from('hosts').update({ codi_status: event.codiStatus }).eq('bank_account_id', event.bankAccountId);
+        {
+          const { data: updated } = await db().from('hosts').update({ codi_status: event.codiStatus })
+            .eq('bank_account_id', event.bankAccountId).select('id');
+          // Aviso (una vez) de que la cuenta quedó activa ante Banxico
+          if (event.codiStatus === 'ACTIVE') for (const h of updated ?? []) await notifyCodiActive(h.id);
+        }
         break;
       case 'payment_link.status_updated':
         // No usamos links de pago (no aceptan bankAccountId); la activación de cuenta se consulta en la UI.

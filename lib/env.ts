@@ -19,6 +19,9 @@ export const env = {
   get peyChargeExpiration() { return Number(process.env.PEY_CHARGE_EXPIRATION ?? 900); },
   /** Vercel Cron manda "Authorization: Bearer <CRON_SECRET>" a /api/cron/rent. */
   get cronSecret() { return process.env.CRON_SECRET || undefined; },
+  /** Correos de aviso con Resend (opcional): sin estas dos variables, los avisos quedan solo dentro de la app. */
+  get resendApiKey() { return process.env.RESEND_API_KEY || undefined; },
+  get emailFrom() { return process.env.EMAIL_FROM || undefined; },
   get anthropicKey() { return process.env.ANTHROPIC_API_KEY || undefined; },
   get anthropicModel() { return process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-5-5'; },
 };

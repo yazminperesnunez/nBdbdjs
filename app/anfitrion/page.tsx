@@ -1,6 +1,7 @@
 'use client';
 
 import Icon from '@/components/Icon';
+import VerifyPhoneCard from '@/components/VerifyPhoneCard';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -12,13 +13,14 @@ interface Host {
   id: string; name: string; phoneLast4: string; clabeLast4: string | null; accountHolder: string | null;
   pendingClabe?: { last4: string | null; appliesAt: string } | null;
   codiStatus: string | null; canReceive: boolean; kind: 'person' | 'restaurant'; slug: string | null; tablesCount: number;
+  phoneVerified?: boolean; email?: string | null;
 }
 interface MyVaquita { id: string; title: string; kind: string; mode?: string; table_label?: string | null; status: string; total_cents: number; created_at: string; adminToken: string }
 
 const STATUS: Record<string, { text: string; ok: boolean }> = {
-  ACTIVE: { text: 'Activa: ya puedes recibir pagos CoDi', ok: true },
-  PENDING: { text: 'En validación con Banxico (hasta 5 días hábiles)', ok: false },
-  PROCESSING: { text: 'En validación con Banxico (hasta 5 días hábiles)', ok: false },
+  ACTIVE: { text: '✓ Activa ante Banxico: ya puedes recibir pagos CoDi', ok: true },
+  PENDING: { text: 'En validación con Banxico (hasta 5 días hábiles). Te avisamos aquí y por correo cuando quede activa.', ok: false },
+  PROCESSING: { text: 'En validación con Banxico (hasta 5 días hábiles). Te avisamos aquí y por correo cuando quede activa.', ok: false },
   ERROR: { text: 'Banxico la rechazó: revisa la CLABE y el titular', ok: false },
 };
 const V_STATUS: Record<string, string> = { selecting: 'eligiendo', collecting: 'cobrando', complete: '✓ completa' };
@@ -44,6 +46,7 @@ export default function Anfitrion() {
   const [newPin, setNewPin] = useState('');
   const [events, setEvents] = useState<HostEvent[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
 
   const loadVaquitas = useCallback(() => {
     fetch('/api/host/vaquitas').then((r) => (r.ok ? r.json() : { vaquitas: [] })).then((j) => setVaquitas(j.vaquitas ?? [])).catch(() => {});
@@ -55,12 +58,31 @@ export default function Anfitrion() {
     if (q.get('tipo') === 'restaurante') setKind('restaurant');
     fetch('/api/host/me').then((r) => r.json()).then((j) => { setHost(j.host ?? null); setEvents(j.events ?? []); }).catch(() => setHost(null));
   }, []);
+  /** Vuelve a leer la cuenta (al verificar el celular, o mientras Banxico activa la CLABE). */
+  const refresh = useCallback(() => {
+    fetch('/api/host/me').then((r) => r.json()).then((j) => { if (j.host) { setHost(j.host); setEvents(j.events ?? []); } }).catch(() => {});
+  }, []);
+  const waitingBanxico = Boolean(host && host.clabeLast4 && host.codiStatus !== 'ACTIVE');
+  useEffect(() => {
+    if (!waitingBanxico) return;
+    const t = setInterval(refresh, 20_000); // al activarse, el servidor manda el aviso (en la app y por correo)
+    return () => clearInterval(t);
+  }, [waitingBanxico, refresh]);
+
+  async function saveEmail() {
+    setBusy(true); setError(null);
+    try {
+      const r = await post<{ host: Host }>('/api/host/email', { email, pin: confirmPin });
+      setHost(r.host); setConfirmPin(''); setNotice(email.trim() ? `Listo: los avisos llegarán a ${email.trim()}.` : 'Quitamos tu correo de avisos.');
+      refresh();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
   useEffect(() => { if (host) loadVaquitas(); }, [host, loadVaquitas]);
 
   async function auth() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ host: Host }>(mode === 'register' ? '/api/host/register' : '/api/host/login', { name, phone, pin, kind, taxId: taxId || undefined });
+      const r = await post<{ host: Host }>(mode === 'register' ? '/api/host/register' : '/api/host/login', { name, phone, pin, kind, taxId: taxId || undefined, email: email.trim() || undefined });
       setHost(r.host); setPin('');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -163,6 +185,11 @@ export default function Anfitrion() {
           <div><label htmlFor="p">Celular</label>
             <input id="p" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678" value={phone}
               onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} /></div>
+          {mode === 'register' && (
+            <div><label htmlFor="em">Correo para avisos <span className="muted" style={{ fontWeight: 500 }}>(opcional)</span></label>
+              <input id="em" type="email" inputMode="email" autoComplete="email" placeholder="tu@correo.com" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} />
+              <p className="small muted" style={{ margin: '4px 0 0' }}>Te avisamos cuando tu celular quede verificado, cuando Banxico active tu cuenta y si alguien intenta cambiar tu CLABE.</p></div>
+          )}
           <div><label htmlFor="pin">{mode === 'register' ? 'Crea un PIN de 6 dígitos' : 'Tu PIN'}</label>
             <input id="pin" type="password" inputMode="numeric" autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
               placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></div>
@@ -171,7 +198,7 @@ export default function Anfitrion() {
           </button>
           {mode === 'register' && (
             <p className="notice small" style={{ margin: 0 }}>
-              <strong>Paso 1 de 2.</strong> En el siguiente paso guardas tu <strong>CLABE</strong> (18 dígitos, viene en tu app del banco)
+              <strong>Paso 1 de 3.</strong> Después confirmas tu celular con un cobro CoDi de $0.01 y guardas tu <strong>CLABE</strong> (18 dígitos, viene en tu app del banco)
               para que el dinero {kind === 'restaurant' ? 'de cada mesa' : ''} llegue directo a tu cuenta. Con tu celular y PIN entras desde cualquier teléfono.
             </p>
           )}
@@ -188,6 +215,8 @@ export default function Anfitrion() {
     <main>
       <p className="small muted" style={{ margin: 0 }}>{isRestaurant ? 'Restaurante' : 'Anfitrión'} · ···{host.phoneLast4}</p>
       <h1>Hola, {host.name}</h1>
+      {host.phoneVerified && <p className="small row" style={{ margin: '-4px 0 6px', gap: 6, color: 'var(--ok-ink)', fontWeight: 650 }}><Icon name="shield" size={16} /> Celular verificado con tu banco</p>}
+      {!host.phoneVerified && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} />}
 
       {linkId && !linked && (
         <div className="card stack">
@@ -218,7 +247,8 @@ export default function Anfitrion() {
       {notice && <p className="notice small">{notice}</p>}
 
       <div className="card stack" style={!host.clabeLast4 && !host.canReceive ? { borderColor: 'var(--accent)', borderWidth: 2 } : undefined}>
-        <h2>{!host.clabeLast4 && !host.canReceive ? 'Paso 2 de 2: tu CLABE para recibir' : 'Tu cuenta para recibir'}</h2>
+        <h2>{!host.clabeLast4 && !host.canReceive ? 'Paso 3 de 3: tu CLABE para recibir' : 'Tu cuenta para recibir'}</h2>
+        {!host.phoneVerified && !host.clabeLast4 && <p className="small muted row" style={{ margin: 0, gap: 6 }}><Icon name="lock" size={15} /> Se desbloquea al verificar tu celular.</p>}
         {host.clabeLast4 ? (
           <>
             <p style={{ margin: 0 }}><strong>CLABE ···· {host.clabeLast4}</strong>{host.accountHolder ? ` · ${host.accountHolder}` : ''}</p>
@@ -231,7 +261,7 @@ export default function Anfitrion() {
         ) : host.canReceive ? (
           <p className="success small" style={{ margin: 0 }}>Recibes en la cuenta principal de QuackPay.</p>
         ) : (
-          <>
+          host.phoneVerified && <>
             <p className="small muted" style={{ margin: 0 }}>Guárdala una sola vez. Los pagos CoDi de tus vaquitas llegan directo aquí; la app nunca toca tu dinero.</p>
             <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} />
           </>
@@ -296,6 +326,11 @@ export default function Anfitrion() {
               ))}
             </ul>
           )}
+          <label className="small" htmlFor="em2">Correo para avisos</label>
+          <p className="small muted" style={{ margin: 0 }}>{host.email ? <>Ahora: <b>{host.email}</b></> : 'Sin correo: los avisos solo aparecen aquí.'}</p>
+          <input id="em2" type="email" inputMode="email" autoComplete="email" placeholder="tu@correo.com" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} />
+          <input type="password" inputMode="numeric" placeholder="Tu PIN para confirmar" value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <button className="btn secondary" disabled={busy || confirmPin.length !== 6} onClick={saveEmail}>Guardar correo</button>
           <label className="small">Cambiar PIN</label>
           <input type="password" inputMode="numeric" placeholder="PIN actual" value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
           <input type="password" inputMode="numeric" placeholder="PIN nuevo" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
@@ -330,4 +365,5 @@ interface HostEvent { kind: string; detail: string | null; created_at: string }
 const EVENT_TEXT: Record<string, string> = {
   clabe_set: 'CLABE registrada', clabe_change_requested: 'Se pidió cambiar la CLABE', clabe_change_applied: 'CLABE cambiada',
   clabe_change_cancelled: 'Cambio de CLABE cancelado', pin_changed: 'PIN cambiado', logout_all: 'Sesión cerrada en todos los celulares',
+  phone_verified: 'Celular verificado con CoDi', codi_active: 'Cuenta activa ante Banxico', email_changed: 'Correo de avisos cambiado',
 };

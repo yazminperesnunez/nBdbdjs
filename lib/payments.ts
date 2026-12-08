@@ -3,6 +3,7 @@ import { db } from './supabase-server';
 import { pey } from './pey';
 import { completeRestaurantIfCovered, recordPartialPayment, recordPayment } from './vaquitas';
 import type { Transaction } from './pey/types';
+import { applyPhoneVerificationTx } from './phone-verify';
 
 const toCents = (pesos: number | undefined) => Math.round((pesos ?? 0) * 100);
 
@@ -14,6 +15,8 @@ const toCents = (pesos: number | undefined) => Math.round((pesos ?? 0) * 100);
 export async function applyTransaction(tx: Transaction): Promise<boolean> {
   if (tx.status !== 'PAID') return false;
   const meta = tx.metadata?.externalMetadata ?? {}; // pey regresa todos los valores como string
+  // Cobro de $0.01 para verificar el celular de un anfitrión (no es pago de ninguna vaquita)
+  if (meta.kind === 'phone_verify') return applyPhoneVerificationTx(tx, meta);
   const participantId = meta.participantId;
   const vaquitaId = meta.vaquitaId;
   if (!participantId || !vaquitaId) {
