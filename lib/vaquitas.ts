@@ -5,7 +5,12 @@ import { HttpError } from './http';
 import { closeShares, computeLockShare, isBillCovered, lockSnapshot, type LockShare, type UnclaimedPolicy } from './split';
 import type { Claim, Item, Participant, Vaquita } from './types';
 
+/** Forma válida de un id de vaquita / de participante: lo raro ni llega a la base (404 directo). */
+export const isVaquitaId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{4,32}$/i.test(id);
+export const isUuid = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
 export async function getVaquita(id: string): Promise<Vaquita> {
+  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos esa vaquita.');
   const { data, error } = await db().from('vaquitas').select('*').eq('id', id).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, 'No encontramos esa vaquita.');
@@ -13,6 +18,7 @@ export async function getVaquita(id: string): Promise<Vaquita> {
 }
 
 export async function getSecrets(id: string) {
+  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos esa vaquita.');
   const { data, error } = await db().from('vaquita_secrets').select('*').eq('vaquita_id', id).single();
   if (error) throw error;
   return data as { vaquita_id: string; admin_token: string; bank_account_id: string | null; clabe_last4: string | null; host_id: string | null };

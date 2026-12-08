@@ -1,6 +1,6 @@
 import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { getVaquita } from '@/lib/vaquitas';
+import { getVaquita, isUuid } from '@/lib/vaquitas';
 import { requireParticipant } from '@/lib/participant-auth';
 import { MIN, clientIpHash, enforce } from '@/lib/rate-limit';
 
@@ -13,6 +13,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { participantId, itemId, weight } = await readJson<{ participantId?: string; itemId?: string; weight?: number }>(req);
 
+  if (!isUuid(itemId)) throw new HttpError(404, 'No encontramos ese platillo.');
   const vaquita = await getVaquita(id);
   if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró.');
   await enforce([{ key: `claims:ip:${clientIpHash(req)}`, max: 120, windowSec: MIN }], 'Vas muy rápido. Espera un momento.');

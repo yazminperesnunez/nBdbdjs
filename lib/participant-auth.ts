@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db } from './supabase-server';
 import { HttpError } from './http';
-import { getSecrets } from './vaquitas';
+import { getSecrets, isUuid, isVaquitaId } from './vaquitas';
 import type { Participant } from './types';
 
 /** Token secreto de cada participante: el id ya NO funciona como contraseña. Se guarda solo su sha256. */
@@ -38,6 +38,7 @@ export async function requireAdmin(req: Request, vaquitaId: string) {
  */
 export async function requireParticipant(req: Request, vaquitaId: string, participantId: unknown, opts: { allowAdmin?: boolean } = {}): Promise<Participant> {
   if (typeof participantId !== 'string' || !participantId) throw new HttpError(400, 'Falta participantId.');
+  if (!isUuid(participantId) || !isVaquitaId(vaquitaId)) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
   const { data, error } = await db().from('participants').select('*').eq('id', participantId).eq('vaquita_id', vaquitaId).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, 'No encontramos a esa persona en la vaquita.');
@@ -53,6 +54,7 @@ export async function requireParticipant(req: Request, vaquitaId: string, partic
  * Atómico: si dos celulares tocan el mismo nombre a la vez, solo uno gana. Quien organiza puede reasignarlo.
  */
 export async function claimParticipant(req: Request, vaquitaId: string, participantId: string): Promise<string> {
+  if (!isUuid(participantId) || !isVaquitaId(vaquitaId)) throw new HttpError(404, 'No encontramos a esa persona.');
   const { token, hash } = newParticipantToken();
   const admin = await isAdminRequest(req, vaquitaId);
   let q = db().from('participants').update({ secret_hash: hash }).eq('id', participantId).eq('vaquita_id', vaquitaId);

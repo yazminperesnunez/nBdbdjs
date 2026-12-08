@@ -35,7 +35,7 @@ export const POST = handle(async (req: Request) => {
   // Límites: CoDi acepta hasta $1,000,000 por cobro; nada de montos absurdos ni listas gigantes.
   if ((body.items ?? []).length > 100) throw new HttpError(400, 'Máximo 100 platillos por cuenta.');
   for (const i of body.items ?? []) {
-    if (!Number.isInteger(i.lineTotalCents) || i.lineTotalCents < 0 || i.lineTotalCents > MAX_ITEM_CENTS) throw new HttpError(400, `Revisa el precio de "${clean(i.name, 40) || 'un platillo'}": máximo $100,000.`);
+    if (!Number.isInteger(i.lineTotalCents) || i.lineTotalCents < 0 || i.lineTotalCents > MAX_ITEM_CENTS) throw new HttpError(400, `Revisa el precio de "${clean(i.name, 40) || 'un platillo'}": debe ser mayor a $0 y de máximo $100,000.`);
     if (i.quantity !== undefined && (!Number.isFinite(Number(i.quantity)) || Number(i.quantity) < 1 || Number(i.quantity) > 99)) throw new HttpError(400, 'La cantidad de cada platillo va de 1 a 99.');
   }
   const itemsTotal = (body.items ?? []).reduce((a, i) => a + (Number(i.lineTotalCents) || 0), 0);
