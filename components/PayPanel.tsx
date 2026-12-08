@@ -7,6 +7,7 @@ import { formatCents } from '@/lib/money';
 import type { Participant } from '@/lib/types';
 import Icon from './Icon';
 import Duck3D from './Duck3D';
+import HelpTip from './HelpTip';
 
 type Step = 'idle' | 'sent' | 'qr' | 'demo' | 'nocodi';
 interface PayResponse { demo?: boolean; method: 'pn' | 'qr'; qrImage?: string | null; qrString?: string }
@@ -104,6 +105,15 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
           </button>
           <button className="btn ghost" disabled={busy} onClick={() => pay('qr')} style={{ margin: '0 auto' }}><Icon name="qr" size={18} /> Prefiero un QR CoDi</button>
           <div className="trust-row"><Icon name="shield" size={15} /> Te llega un aviso a tu app del banco. Solo lo apruebas.</div>
+          <HelpTip q="¿Qué es CoDi y es seguro?">
+            CoDi es la forma de pagar del Banco de México. Funciona con la app de tu banco (BBVA, Banorte, Santander y casi todos).
+            Te llega un aviso con el monto exacto: si estás de acuerdo lo apruebas y listo. Nunca escribes tu tarjeta ni tus contraseñas aquí,
+            y el dinero va directo de tu banco a la cuenta de quien cobra.
+          </HelpTip>
+          <HelpTip q="No me llegó el aviso, ¿qué hago?">
+            Revisa que el número sea el que tienes en la app de tu banco y que ahí tengas CoDi activado (búscalo como «CoDi» o «Cobro digital»).
+            También puedes tocar «Prefiero un QR CoDi» y escanearlo desde la app de tu banco.
+          </HelpTip>
         </>
       )}
 

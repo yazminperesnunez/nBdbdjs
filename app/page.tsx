@@ -49,7 +49,7 @@ export default function Home() {
       <RecentTables />
 
       <div className="trust-row" style={{ marginTop: 22 }}><Icon name="shield" size={16} /> Pagas en la app de tu banco. Aquí nunca escribes tarjetas.</div>
-      <p className="center small" style={{ marginTop: 10 }}><Link href="/anfitrion">Entrar a mi cuenta de anfitrión</Link></p>
+      <p className="center small" style={{ marginTop: 10 }}><Link href="/anfitrion">¿Tú recibes el dinero? Entra a tu cuenta</Link></p>
     </main>
   );
 }

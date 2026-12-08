@@ -47,6 +47,10 @@ function peyMessage(type: string): string {
 }
 
 export async function readJson<T>(req: Request): Promise<T> {
+  // Solo JSON de verdad: un formulario de otro sitio (CSRF) no puede mandar este tipo sin permiso del navegador.
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().includes('application/json')) {
+    throw new HttpError(415, 'La petición debe ser JSON.');
+  }
   try {
     return (await req.json()) as T;
   } catch {

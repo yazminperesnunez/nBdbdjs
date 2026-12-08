@@ -3,6 +3,7 @@
 import TipPicker from '@/components/TipPicker';
 import Duck3D from '@/components/Duck3D';
 import Icon from '@/components/Icon';
+import HelpTip from '@/components/HelpTip';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
@@ -234,6 +235,10 @@ export default function NuevaCuenta() {
                 <label>Propina</label>
                 <TipPicker value={tip} onChange={setTip} suggested={15} />
                 <p className="small muted" style={{ marginTop: 6 }}>Se reparte según lo que consumió cada quien.</p>
+                <HelpTip q="¿Cuánta propina se acostumbra?">
+                  En México lo común es entre 10% y 15%, y en restaurantes de ciudad hasta 20% si el servicio fue muy bueno.
+                  Es voluntaria: puedes elegir «Ninguna» u «Otra» y escribir el porcentaje que quieras.
+                </HelpTip>
               </div>
               <div>
                 <label>¿Cuándo pagas tú la cuenta?</label>

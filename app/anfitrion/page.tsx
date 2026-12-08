@@ -3,6 +3,7 @@
 import Icon, { Avatar } from '@/components/Icon';
 import { announceHost, type HostSummary } from '@/lib/host-client';
 import VerifyPhoneCard from '@/components/VerifyPhoneCard';
+import HelpTip from '@/components/HelpTip';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -366,6 +367,10 @@ function ClabeForm({ clabe, holder, pin, setClabe, setHolder, setPin, busy, onSa
 }) {
   return (
     <div className="stack" style={{ marginTop: 8 }}>
+      <HelpTip q="¿Qué es la CLABE y dónde la encuentro?">
+        Es el número de 18 dígitos de tu cuenta de banco para recibir transferencias. Lo ves en la app de tu banco,
+        en los datos de tu cuenta (a veces dice «CLABE interbancaria»). Con ella el dinero te llega directo; QuackPay nunca lo toca.
+      </HelpTip>
       <input inputMode="numeric" placeholder="CLABE (18 dígitos)" value={clabe} onChange={(e) => setClabe(e.target.value.replace(/\D/g, '').slice(0, 18))} />
       {clabe.length === 18 && !isValidClabe(clabe) && <p className="error" style={{ margin: 0 }}>Esa CLABE no es válida.</p>}
       <input placeholder="Nombre del titular (como aparece en tu banco)" value={holder} onChange={(e) => setHolder(e.target.value)} />

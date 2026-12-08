@@ -57,6 +57,9 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
 
   // Siempre: un push a la vez por participante (y por número), con 60 s de espera.
   if (method === 'pn') {
+    // Atómico: dos toques al mismo tiempo no mandan dos cobros
+    await enforce([{ key: `charge:participant:${participant.id}`, max: 1, windowSec: PUSH_COOLDOWN_SEC }],
+      'Ya te enviamos el cobro. Revisa la app de tu banco; si no llegó, intenta de nuevo en un minuto.');
     const since = new Date(Date.now() - PUSH_COOLDOWN_SEC * 1000).toISOString();
     const { data: recent } = await db().from('charges').select('id').eq('participant_id', participant.id)
       .eq('kind', 'pn').gte('created_at', since).limit(1);

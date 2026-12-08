@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, post } from '@/lib/client';
 import Icon from './Icon';
 import Duck3D from './Duck3D';
+import HelpTip from './HelpTip';
 
 /**
  * Verificar el celular con CoDi: mandamos un cobro de $0.01 a la app del banco ligada a ese número.
@@ -78,7 +79,10 @@ export default function VerifyPhoneCard({ phoneLast4, onVerified }: { phoneLast4
             Te mandamos un cobro CoDi de <b>$0.01</b> a la app del banco ligada al ···{phoneLast4}. Si lo apruebas, sabemos que el número es tuyo y que ya puedes recibir con CoDi.
           </p>
           <button className="btn" disabled={busy} onClick={send}>{busy ? 'Enviando…' : <>Mandar cobro de $0.01 <Icon name="arrow" /></>}</button>
-          <p className="small muted" style={{ margin: 0 }}>El centavo es simbólico y se queda en QuackPay como comprobante de la verificación.</p>
+          <HelpTip q="¿Por qué me cobran un centavo?">
+            Es la forma más segura de comprobar que este celular es tuyo: el aviso solo le llega a la app del banco ligada a tu número.
+            Así nadie puede abrir una cuenta con tu celular. El centavo es simbólico y se queda en QuackPay como comprobante.
+          </HelpTip>
         </>
       )}
       {error && <p className="error" style={{ margin: 0 }}>{error}</p>}

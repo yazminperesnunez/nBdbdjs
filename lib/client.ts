@@ -13,11 +13,16 @@ export class ApiError extends Error {
 
 /** POST JSON a nuestra API. Lanza ApiError con el mensaje en español que devuelve el servidor. */
 export async function post<T = unknown>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError('No hay conexión a internet. Revisa tu señal o tu WiFi e intenta de nuevo.', 'OFFLINE', 0);
+  }
   const data = (await res.json().catch(() => ({}))) as { error?: string; type?: string };
   if (!res.ok) throw new ApiError(data.error ?? 'Algo salió mal.', data.type ?? null, res.status);
   return data as T;
@@ -38,7 +43,9 @@ export const store = {
 
 /** GET JSON con credenciales en headers (nunca en la URL). */
 export async function getJson<T = unknown>(url: string, headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(url, { headers, cache: 'no-store' });
+  let res: Response;
+  try { res = await fetch(url, { headers, cache: 'no-store' }); }
+  catch { throw new ApiError('No hay conexión a internet. Revisa tu señal o tu WiFi.', 'OFFLINE', 0); }
   const data = (await res.json().catch(() => ({}))) as { error?: string; type?: string };
   if (!res.ok) throw new ApiError(data.error ?? 'Algo salió mal.', data.type ?? null, res.status);
   return data as T;

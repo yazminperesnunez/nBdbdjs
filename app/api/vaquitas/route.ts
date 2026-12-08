@@ -32,6 +32,14 @@ export const POST = handle(async (req: Request) => {
   const body = await readJson<CreateBody>(req);
   const host = await currentHost(req); // si hay anfitrión con sesión, la vaquita cobra a su CLABE
   if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
+  // Límites: CoDi acepta hasta $1,000,000 por cobro; nada de montos absurdos ni listas gigantes.
+  if ((body.items ?? []).length > 100) throw new HttpError(400, 'Máximo 100 platillos por cuenta.');
+  for (const i of body.items ?? []) {
+    if (!Number.isInteger(i.lineTotalCents) || i.lineTotalCents < 0 || i.lineTotalCents > MAX_ITEM_CENTS) throw new HttpError(400, `Revisa el precio de "${clean(i.name, 40) || 'un platillo'}": máximo $100,000.`);
+    if (i.quantity !== undefined && (!Number.isFinite(Number(i.quantity)) || Number(i.quantity) < 1 || Number(i.quantity) > 99)) throw new HttpError(400, 'La cantidad de cada platillo va de 1 a 99.');
+  }
+  const itemsTotal = (body.items ?? []).reduce((a, i) => a + (Number(i.lineTotalCents) || 0), 0);
+  if (itemsTotal > MAX_TOTAL_CENTS) throw new HttpError(400, 'La cuenta no puede pasar de $999,999.99.');
   // Límite de creación por IP (las cuentas de anfitrión tienen uno más amplio, propio).
   const ip = clientIpHash(req);
   await enforce(host
@@ -74,7 +82,7 @@ export const POST = handle(async (req: Request) => {
   if (body.kind === 'cuenta') {
     const items = (body.items ?? []).filter((i) => clean(i.name) && Number.isInteger(i.lineTotalCents) && i.lineTotalCents > 0);
     if (items.length === 0) throw new HttpError(400, 'Agrega al menos un platillo.');
-    const tip = Math.min(100, Math.max(0, Number(body.tipPercent ?? 10)));
+    const tip = Math.min(30, Math.max(0, Math.round(Number(body.tipPercent ?? 10)) || 0));
 
     const organizerPays = body.organizerPays === 'after' ? 'after' : 'before';
     await insert('vaquitas', { id, kind: 'cuenta', title: clean(body.title) || 'La cuenta', organizer_name: organizerName, tip_percent: tip, organizer_pays: organizerPays });
@@ -92,6 +100,13 @@ export const POST = handle(async (req: Request) => {
   const rent = body.rent;
   const roommates = (rent?.roommates ?? []).map((r) => ({ ...r, name: clean(r.name, 40) })).filter((r) => r.name);
   if (!rent || !Number.isInteger(rent.totalCents) || rent.totalCents <= 0) throw new HttpError(400, 'Escribe el monto de la renta.');
+  if (rent.totalCents > MAX_TOTAL_CENTS) throw new HttpError(400, 'La renta no puede pasar de $999,999.99.');
+  if (roommates.length > 20) throw new HttpError(400, 'Máximo 20 roomies.');
+  for (const r of roommates) {
+    if (r.amountCents !== undefined && (!Number.isInteger(r.amountCents) || r.amountCents < 0 || r.amountCents > rent.totalCents)) {
+      throw new HttpError(400, `Revisa el monto de ${r.name}.`);
+    }
+  }
   if (roommates.length === 0) throw new HttpError(400, 'Agrega al menos a un roomie.');
   for (const r of roommates) assertSafeText(r.name, 'El nombre de cada roomie');
 
@@ -133,6 +148,9 @@ export const POST = handle(async (req: Request) => {
   }
   return json({ id, adminToken: token, participantId: organizer.id, participantToken: me.token, seriesId });
 });
+
+const MAX_ITEM_CENTS = 10_000_000;   // $100,000 por platillo
+const MAX_TOTAL_CENTS = 99_999_999;  // $999,999.99 (límite de un cobro CoDi)
 
 async function insert(table: string, rows: object | object[]) {
   const { data, error } = await db().from(table).insert(rows).select();

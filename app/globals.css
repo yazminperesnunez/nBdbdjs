@@ -332,3 +332,19 @@ label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem
 .host-strip { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; margin: 6px 0 14px; }
 .host-strip.ok { background: var(--ok-soft); color: var(--ok-ink); } .host-strip.warn { background: var(--warn-soft); color: var(--warn); } .host-strip.guest { background: var(--brand-soft); color: var(--brand); }
 .host-strip b { color: inherit; } .host-strip a { color: inherit; font-weight: 700; margin-left: auto; white-space: nowrap; }
+
+/* ───────────── Fácil de leer para todos (niños y personas mayores) ───────────── */
+.who { font-size: .875rem; }
+.badge { font-size: .85rem; }
+.steps-label, .section-title { font-size: .82rem; }
+.tip-grid .chip .tag-best, .chip .tag-best { font-size: .62rem; }
+.icon-btn { width: 44px; height: 44px; }
+.error { color: #B42318; font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
+.error::before { content: '!'; flex: none; width: 22px; height: 22px; border-radius: 50%; background: #B42318; color: #fff; display: grid; place-items: center; font-size: .8rem; font-weight: 800; margin-top: 1px; }
+@media (prefers-color-scheme: dark) { .error { color: #FF8A80; } .error::before { background: #FF8A80; color: #141E46; } }
+.help { margin: 2px 0; }
+.help summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: var(--brand); font-weight: 650; font-size: .92rem; min-height: 36px; }
+.help summary::-webkit-details-marker { display: none; }
+.help-q { width: 22px; height: 22px; border-radius: 50%; border: 2px solid currentColor; display: grid; place-items: center; font-size: .75rem; font-weight: 800; }
+.help-a { margin-top: 6px; padding: 12px 14px; border-radius: 12px; background: var(--brand-soft); color: var(--ink); font-size: .95rem; line-height: 1.5; }
+input, select, textarea { font-size: 1.05rem; min-height: 48px; }
