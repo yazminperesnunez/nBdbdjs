@@ -29,7 +29,7 @@ export async function startPhoneVerification(host: Host): Promise<{ verification
 
   if (env.demoMode) return { verificationId: ver.id, demo: true, phoneLast4: host.phone.slice(-4) };
 
-  const bankAccountId = env.peyDefaultBankAccountId;
+  const bankAccountId = await platformAccount();
   if (!bankAccountId) throw new HttpError(503, 'La verificación con CoDi no está disponible en este momento.');
   const r = await pey().createPushNotification({
     amount: VERIFY_AMOUNT_CENTS / 100, phoneNumber: host.phone, concept: 'QuackPay verificar celular',
@@ -38,6 +38,16 @@ export async function startPhoneVerification(host: Host): Promise<{ verification
   });
   await db().from('phone_verifications').update({ pey_id: r.transactionId }).eq('id', ver.id);
   return { verificationId: ver.id, demo: false, phoneLast4: host.phone.slice(-4) };
+}
+
+/**
+ * Cuenta que recibe los centavos de verificación: la CLABE activa de la dueña de la plataforma
+ * (una cuenta real ante Banxico). La cuenta por defecto del entorno queda solo como respaldo.
+ */
+export async function platformAccount(): Promise<string | null> {
+  const { data } = await db().from('hosts').select('bank_account_id').eq('is_owner', true)
+    .eq('codi_status', 'ACTIVE').not('bank_account_id', 'is', null).limit(1).maybeSingle();
+  return data?.bank_account_id ?? env.peyDefaultBankAccountId ?? null;
 }
 
 /** Marca verificado (idempotente) y avisa por correo. Devuelve true si este llamado fue el que verificó. */
