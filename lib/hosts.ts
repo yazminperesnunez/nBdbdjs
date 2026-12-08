@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHmac } from 'node:crypto';
 import { db } from './supabase-server';
 import { env } from './env';
 import { HttpError } from './http';
@@ -205,6 +206,27 @@ export async function logoutHost(req: Request): Promise<string> {
   return clearSessionCookie(secure());
 }
 
+/** HMAC de la CLABE para reconocerla sin guardarla en claro. */
+const clabeHash = (clabe: string) => createHmac('sha256', `clabe:${env.peyApiKey}`).update(clabe).digest('base64url');
+
+/**
+ * Registra la CLABE en pey solo si nunca se había registrado. Si ya existe (otra cuenta o un intento anterior),
+ * reutiliza la misma: no se duplica en pey ni vuelve a esperar días la validación de Banxico.
+ */
+async function registerOnce(clabe: string, holder: string, entity: 'BUSINESS' | 'PERSON', hostId: string): Promise<{ id: string; codiStatus: string }> {
+  const hash = clabeHash(clabe);
+  const { data: known } = await db().from('bank_accounts').select('pey_id').eq('clabe_hash', hash).maybeSingle();
+  if (known) {
+    try {
+      const a = await pey().getBankAccount(known.pey_id);
+      if (a.codiStatus !== 'ERROR') return { id: known.pey_id, codiStatus: a.codiStatus };
+    } catch { /* ya no existe en pey: se registra de nuevo */ }
+  }
+  const account = await pey().registerBankAccount({ alias: `anfitrion-${hostId}`, name: holder, clabe, entity });
+  await db().from('bank_accounts').upsert({ clabe_hash: hash, pey_id: account.id, clabe_last4: clabe.slice(-4), holder });
+  return account;
+}
+
 export const CLABE_CHANGE_DELAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -223,7 +245,7 @@ export async function saveHostClabe(req: Request, host: Host, input: { clabe: st
   // Restaurante con RFC de persona moral (12) → cuenta de empresa; si no, persona física.
   const business = host.kind === 'restaurant' && host.tax_id?.length === 12;
   // (El POST de pey no acepta RFC en la spec actual: solo se guarda en nuestra base.)
-  const account = await pey().registerBankAccount({ alias: `anfitrion-${host.id}`, name: holder, clabe, entity: business ? 'BUSINESS' : 'PERSON' });
+  const account = await registerOnce(clabe, holder, business ? 'BUSINESS' : 'PERSON', host.id);
 
   if (!host.bank_account_id) {
     const { data, error } = await db().from('hosts').update({

@@ -13,7 +13,7 @@ export const POST = handle(async (req: Request) => {
   if (!host.is_owner) throw new HttpError(403, 'Solo la dueña de la plataforma.');
   const { ids } = await readJson<{ ids?: string[] }>(req);
   const list = (ids ?? []).filter((x) => typeof x === 'string' && /^[0-9A-Z]{26}$/.test(x)).slice(0, 10);
-  const out = [];
+  const out: Array<Record<string, unknown>> = [];
   for (const id of list) {
     try {
       const a = await pey().getBankAccount(id);
