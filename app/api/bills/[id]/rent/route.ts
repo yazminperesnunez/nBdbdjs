@@ -2,7 +2,7 @@ import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json, readJson } from '@/lib/http';
 import { getMembers, getSchedule, periodAfter, revokeAutoConsent, runRentPeriod } from '@/lib/rent';
 import { monthLabel, nextChargeLabel } from '@/lib/rent-dates';
-import { assertAdmin, getVaquita } from '@/lib/vaquitas';
+import { assertAdmin, getBill } from '@/lib/bills';
 import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';
@@ -19,9 +19,9 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const url = new URL(req.url);
-  const vaquita = await getVaquita(id);
-  if (!vaquita.series_id) throw new HttpError(404, 'Esta renta no tiene cobro automático.');
-  const sched = await getSchedule(vaquita.series_id);
+  const bill = await getBill(id);
+  if (!bill.series_id) throw new HttpError(404, 'Esta renta no tiene cobro automático.');
+  const sched = await getSchedule(bill.series_id);
   const members = await getMembers(sched.id);
   const base = {
     dayOfMonth: sched.day_of_month,
@@ -32,7 +32,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   const adminToken = req.headers.get('x-admin-token');
   if (adminToken) {
     await assertAdmin(id, adminToken);
-    const { data: months, error } = await db().from('vaquitas').select('id, period, status, total_cents, title')
+    const { data: months, error } = await db().from('bills').select('id, period, status, total_cents, title')
       .eq('series_id', sched.id).order('period', { ascending: false }).limit(24);
     if (error) throw error;
     return json({
@@ -60,9 +60,9 @@ interface RentAction {
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const body = await readJson<RentAction>(req);
-  const vaquita = await getVaquita(id);
-  if (!vaquita.series_id) throw new HttpError(404, 'Esta renta no tiene cobro automático.');
-  const sched = await getSchedule(vaquita.series_id);
+  const bill = await getBill(id);
+  if (!bill.series_id) throw new HttpError(404, 'Esta renta no tiene cobro automático.');
+  const sched = await getSchedule(bill.series_id);
 
   if (body.action === 'optout') {
     // El roomie puede apagar su cobro automático cuando quiera.

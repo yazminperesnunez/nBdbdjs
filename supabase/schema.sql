@@ -1,6 +1,6 @@
--- Vaquita · esquema de Supabase (PostgreSQL)
+-- QuackPay · esquema de Supabase (PostgreSQL)
 -- Pégalo completo en Supabase → SQL Editor → Run.
--- Lectura pública (anon) solo de lo que se muestra en la vaquita; TODA escritura pasa por la API con service role.
+-- Lectura pública (anon) solo de lo que se muestra en el cobro; TODA escritura pasa por la API con service role.
 
 create extension if not exists pgcrypto;
 
@@ -35,8 +35,8 @@ create table if not exists host_sessions (
 create index if not exists host_sessions_host_idx on host_sessions(host_id);
 
 
--- ───────────────────────── Vaquitas ─────────────────────────
-create table if not exists vaquitas (
+-- ───────────────────────── Bills ─────────────────────────
+create table if not exists bills (
   id              text primary key,                       -- slug corto que va en la URL
   kind            text not null check (kind in ('cuenta', 'renta')),
   title           text not null,
@@ -46,40 +46,40 @@ create table if not exists vaquitas (
   tip_percent     numeric(5,2) not null default 0 check (tip_percent between 0 and 100),
   total_cents     integer not null default 0,              -- se congela al cerrar
   mode            text not null default 'friends'          -- 'friends' (amigos) | 'restaurant' (pagan directo al restaurante)
-                  constraint vaquitas_mode_check check (mode in ('friends', 'restaurant')),
+                  constraint bills_mode_check check (mode in ('friends', 'restaurant')),
   table_label     text,                                    -- mesa (modo restaurante)
   organizer_pays  text not null default 'before'           -- 'before': paga con su tarjeta y cobra después; 'after': espera a juntar todo
-                  constraint vaquitas_organizer_pays_check check (organizer_pays in ('before', 'after')),
+                  constraint bills_organizer_pays_check check (organizer_pays in ('before', 'after')),
   created_at      timestamptz not null default now(),
   closed_at       timestamptz,
   completed_at    timestamptz                              -- cuando pagó el último (para el resumen)
 );
 
--- Datos privados de la vaquita (nunca se exponen al cliente)
-create table if not exists vaquita_secrets (
-  vaquita_id      text primary key references vaquitas(id) on delete cascade,
+-- Datos privados del cobro (nunca se exponen al cliente)
+create table if not exists bill_secrets (
+  bill_id      text primary key references bills(id) on delete cascade,
   admin_token     text not null,
   bank_account_id text,                                    -- ULID de pey (cuenta CLABE del organizador)
   clabe_last4     text,
   host_id         uuid references hosts(id) on delete set null -- anfitrión que recibe el dinero
 );
-create index if not exists vaquita_secrets_host_idx on vaquita_secrets(host_id);
+create index if not exists bill_secrets_host_idx on bill_secrets(host_id);
 
 -- Platillos del ticket
 create table if not exists items (
   id               uuid primary key default gen_random_uuid(),
-  vaquita_id       text not null references vaquitas(id) on delete cascade,
+  bill_id       text not null references bills(id) on delete cascade,
   name             text not null,
   quantity         integer not null default 1 check (quantity > 0),
   line_total_cents integer not null check (line_total_cents >= 0),
   position         integer not null default 0
 );
-create index if not exists items_vaquita_idx on items(vaquita_id);
+create index if not exists items_bill_idx on items(bill_id);
 
--- Personas en la vaquita
+-- Personas en el cobro
 create table if not exists participants (
   id            uuid primary key default gen_random_uuid(),
-  vaquita_id    text not null references vaquitas(id) on delete cascade,
+  bill_id    text not null references bills(id) on delete cascade,
   name          text not null,
   is_organizer  boolean not null default false,
   amount_cents  integer,                                   -- null mientras están eligiendo
@@ -88,24 +88,24 @@ create table if not exists participants (
   locked_at     timestamptz,                               -- congeló su parte ("Ya terminé, pagar mi parte")
   created_at    timestamptz not null default now()
 );
-create index if not exists participants_vaquita_idx on participants(vaquita_id);
+create index if not exists participants_bill_idx on participants(bill_id);
 
 -- Quién marcó qué platillo
 create table if not exists claims (
   participant_id uuid not null references participants(id) on delete cascade,
   item_id        uuid not null references items(id) on delete cascade,
-  vaquita_id     text not null references vaquitas(id) on delete cascade,
+  bill_id     text not null references bills(id) on delete cascade,
   weight         numeric(6,2) not null default 1 check (weight > 0),
   locked_cents   integer check (locked_cents is null or locked_cents >= 0), -- porción congelada
   primary key (participant_id, item_id)
 );
-create index if not exists claims_vaquita_idx on claims(vaquita_id);
+create index if not exists claims_bill_idx on claims(bill_id);
 
 -- ───────────────────────── Renta que se cobra sola ─────────────────────────
 -- Calendario de cobro de una renta (privado: sin políticas RLS, solo el servidor lo lee).
 create table if not exists rent_schedules (
   id                uuid primary key default gen_random_uuid(),
-  source_vaquita_id text not null unique references vaquitas(id) on delete cascade,
+  source_bill_id text not null unique references bills(id) on delete cascade,
   day_of_month      integer not null check (day_of_month between 1 and 28),
   active            boolean not null default true,
   last_period       text,                                  -- último mes cobrado 'YYYY-MM'
@@ -124,17 +124,17 @@ create table if not exists rent_members (
   primary key (schedule_id, name)
 );
 
--- Cada mes es una vaquita nueva de la misma serie.
-alter table vaquitas add column if not exists series_id uuid references rent_schedules(id) on delete set null;
-alter table vaquitas add column if not exists period text;
-create unique index if not exists vaquitas_series_period_idx on vaquitas(series_id, period) where series_id is not null;
+-- Cada mes es un cobro nueva de la misma serie.
+alter table bills add column if not exists series_id uuid references rent_schedules(id) on delete set null;
+alter table bills add column if not exists period text;
+create unique index if not exists bills_series_period_idx on bills(series_id, period) where series_id is not null;
 
 -- ───────────────────────── pey ─────────────────────────
 -- Cobros enviados a pey (privado: lleva el celular)
 create table if not exists charges (
   id             uuid primary key default gen_random_uuid(),
   participant_id uuid not null references participants(id) on delete cascade,
-  vaquita_id     text not null references vaquitas(id) on delete cascade,
+  bill_id     text not null references bills(id) on delete cascade,
   kind           text not null check (kind in ('pn', 'qr', 'demo')),
   pey_id         text,                                     -- transactionId (push) o IDC (QR)
   amount_cents   integer not null,
@@ -190,10 +190,10 @@ security definer
 set search_path = public
 as $$
 declare
-  v_vaquita text;
+  v_bill text;
 begin
-  select vaquita_id into v_vaquita from participants where id = p_participant_id for update;
-  if v_vaquita is null then
+  select bill_id into v_bill from participants where id = p_participant_id for update;
+  if v_bill is null then
     raise exception 'participant % not found', p_participant_id;
   end if;
 
@@ -210,17 +210,17 @@ begin
   update participants set status = 'paid', paid_at = coalesce(paid_at, p_paid_at)
   where id = p_participant_id;
 
-  -- ¿Ya pagaron todos? → vaquita completa (solo después de que el organizador cerró)
-  if not exists (select 1 from participants where vaquita_id = v_vaquita and status <> 'paid') then
-    update vaquitas set status = 'complete', completed_at = coalesce(completed_at, now())
-    where id = v_vaquita and status = 'collecting';
+  -- ¿Ya pagaron todos? → cobro completo (solo después de que el organizador cerró)
+  if not exists (select 1 from participants where bill_id = v_bill and status <> 'paid') then
+    update bills set status = 'complete', completed_at = coalesce(completed_at, now())
+    where id = v_bill and status = 'collecting';
   end if;
 end;
 $$;
 
 -- ───────────────────────── Congelar mi parte (Opción A) ─────────────────────────
 -- Congela la parte de un participante. El cálculo lo hace la app (lib/split.ts → computeLockShare);
--- aquí se aplica dentro de un lock de la vaquita y se rechaza si el estado cambió (LOCK_CONFLICT).
+-- aquí se aplica dentro de un lock del cobro y se rechaza si el estado cambió (LOCK_CONFLICT).
 create or replace function lock_participant(
   p_participant_id uuid,
   p_portions       jsonb,     -- [{ "item_id": uuid, "cents": int }]
@@ -232,17 +232,17 @@ security definer
 set search_path = public
 as $$
 declare
-  v_vaquita text;
+  v_bill text;
   v_status  text;
   v_locked  timestamptz;
   v_org     boolean;
   v_snap    text;
 begin
-  select vaquita_id into v_vaquita from participants where id = p_participant_id;
-  if v_vaquita is null then raise exception 'PARTICIPANT_NOT_FOUND'; end if;
+  select bill_id into v_bill from participants where id = p_participant_id;
+  if v_bill is null then raise exception 'PARTICIPANT_NOT_FOUND'; end if;
 
-  -- Lock por vaquita: serializa congelados simultáneos y el cierre.
-  select status into v_status from vaquitas where id = v_vaquita for update;
+  -- Lock por cobro: serializa congelados simultáneos y el cierre.
+  select status into v_status from bills where id = v_bill for update;
   if v_status <> 'selecting' then raise exception 'NOT_SELECTING'; end if;
 
   select locked_at, is_organizer into v_locked, v_org from participants where id = p_participant_id;
@@ -283,19 +283,19 @@ set search_path = public
 as $$
 begin
   if new.tip_percent is distinct from old.tip_percent
-     and exists (select 1 from participants where vaquita_id = new.id and locked_at is not null) then
+     and exists (select 1 from participants where bill_id = new.id and locked_at is not null) then
     raise exception 'TIP_LOCKED';
   end if;
   return new;
 end;
 $$;
-drop trigger if exists vaquitas_guard_tip on vaquitas;
-create trigger vaquitas_guard_tip before update of tip_percent on vaquitas
+drop trigger if exists bills_guard_tip on bills;
+create trigger bills_guard_tip before update of tip_percent on bills
   for each row execute function guard_tip_after_lock();
 
 -- ───────────────────────── Seguridad (RLS) ─────────────────────────
-alter table vaquitas           enable row level security;
-alter table vaquita_secrets    enable row level security;
+alter table bills           enable row level security;
+alter table bill_secrets    enable row level security;
 alter table items              enable row level security;
 alter table participants       enable row level security;
 alter table claims             enable row level security;
@@ -312,7 +312,7 @@ alter table host_sessions      enable row level security;
 
 revoke execute on function record_payment from public, anon, authenticated;
 
--- El navegador ya no usa el tiempo real de Supabase: consulta GET /api/vaquitas/[id]/state cada 3 s.
+-- El navegador ya no usa el tiempo real de Supabase: consulta GET /api/bills/[id]/state cada 3 s.
 
 -- ───────────────────────── Seguridad (2026-12-07) ─────────────────────────
 
@@ -422,7 +422,7 @@ begin
   end if;
 end $$;
 
-revoke all on table vaquitas, items, participants, claims, vaquita_secrets, charges, pey_transactions,
+revoke all on table bills, items, participants, claims, bill_secrets, charges, pey_transactions,
   pey_webhook_events, rent_schedules, rent_members, hosts, host_sessions, host_events, rate_limits
   from anon, authenticated;
 

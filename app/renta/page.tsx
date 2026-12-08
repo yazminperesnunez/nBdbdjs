@@ -28,7 +28,7 @@ export default function Renta() {
     setError(null);
     setSaving(true);
     try {
-      const r = await post<{ id: string; adminToken: string; participantId: string; participantToken?: string; seriesId: string | null }>('/api/vaquitas', {
+      const r = await post<{ id: string; adminToken: string; participantId: string; participantToken?: string; seriesId: string | null }>('/api/bills', {
         kind: 'renta', title, organizerName: name,
         rent: { totalCents, roommates: names.map((n) => ({ name: n })), recurring: recurring ? { dayOfMonth: day } : undefined },
       });

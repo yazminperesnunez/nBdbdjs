@@ -5,8 +5,6 @@
 También sirve para **cobrar la renta a los roomies**: cada quien paga su parte con CoDi y tú ves la barra llenarse.
 
 > Proyecto de hackatón. Web app (PWA) en Next.js + Supabase + [pey](https://pey.mx/api-codi) (API de CoDi®). En vivo en [quackpay.vercel.app](https://quackpay.vercel.app).
->
-> QuackPay antes se llamaba «Vaquita». Por compatibilidad, las rutas de la API (`/api/vaquitas`), las tablas de la base de datos y algunos nombres internos del código conservan ese nombre.
 
 ---
 
@@ -25,7 +23,7 @@ Organizador paga la cuenta → 📸 foto del ticket → la IA lee los platillos
 | `lib/ocr.ts` + `lib/ocr-parse.ts` | **Lector propio de tickets**: OCR con Tesseract.js en el celular (gratis, sin API, la foto no sale del teléfono) + limpieza de la imagen + reglas para tickets mexicanos. |
 | `lib/receipt.ts` | Respaldo opcional con IA de visión (solo si configuras `ANTHROPIC_API_KEY`). |
 | `lib/pey/` | Cliente de pey, tipos y verificador de webhooks (adaptado de [pey-skill-codi](https://github.com/danterobles/pey-skill-codi), MIT). |
-| `app/api/vaquitas/[id]/pay` | Crea el cobro CoDi por **push** (al celular) o **QR**, con `bankAccountId` del organizador. |
+| `app/api/bills/[id]/pay` | Crea el cobro CoDi por **push** (al celular) o **QR**, con `bankAccountId` del organizador. |
 | `app/api/webhooks/pey` | Verifica firma (Standard Webhooks), deduplica, confirma contra la API y registra el pago. |
 | `supabase/schema.sql` | Tablas, seguridad (RLS), función atómica `record_payment` y tiempo real. |
 
@@ -109,7 +107,7 @@ Abre http://localhost:3000. Al pagar aparece el botón **"Simular que el banco a
 4. Pon `DEMO_MODE=false`.
 5. Prueba con montos de **$0.01** (pey no tiene sandbox: todo es producción).
 
-Si el webhook no llega, el botón **"Ya lo aprobé"** consulta a pey directamente (`/api/vaquitas/[id]/check`).
+Si el webhook no llega, el botón **"Ya lo aprobé"** consulta a pey directamente (`/api/bills/[id]/check`).
 
 ### 6. Desplegar en Vercel
 ```bash

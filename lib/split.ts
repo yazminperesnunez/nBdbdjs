@@ -225,7 +225,7 @@ export function computeLockShare(input: LockInput): LockShare {
 
 /**
  * Huella del estado del que depende computeLockShare. La función SQL `lock_participant` la recalcula
- * dentro de un lock de la vaquita y rechaza (LOCK_CONFLICT) si alguien más congeló o cambió sus platillos
+ * dentro de un lock del cobro y rechaza (LOCK_CONFLICT) si alguien más congeló o cambió sus platillos
  * en medio: así dos personas congelando el mismo platillo compartido a la vez nunca cobran de más.
  * Formato por platillo (ordenado por itemId): "itemId|sumaCongelada|pid:1.00,pid:2.00" unidos con ";".
  */

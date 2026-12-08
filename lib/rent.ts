@@ -6,14 +6,14 @@ import { createCodiCharge } from './charges';
 import { PeyError } from './pey';
 import { monthLabel, nextPeriod, periodOf } from './rent-dates';
 
-// Renta que se cobra sola: cada mes se crea la vaquita del mes con los mismos roomies y montos,
+// Renta que se cobra sola: cada mes se creal cobro del mes con los mismos roomies y montos,
 // y a quien aceptó el cobro automático le llega el Mensaje de Cobro CoDi (push) a su app del banco.
 
 const RENT_PUSH_EXPIRATION = 24 * 60 * 60; // el push mensual dura un día para que alcance a aprobarlo
 
 export interface RentSchedule {
   id: string;
-  source_vaquita_id: string;
+  source_bill_id: string;
   day_of_month: number;
   active: boolean;
   last_period: string | null;
@@ -31,20 +31,20 @@ export interface RentMember {
 
 /** Al crear una renta con "cobrar cada mes": guarda el calendario y a los roomies con su monto. */
 export async function createRentSchedule(
-  vaquitaId: string,
+  billId: string,
   dayOfMonth: number,
   people: Array<{ name: string; isOrganizer: boolean; amountCents: number }>,
 ): Promise<string> {
   const day = Math.min(28, Math.max(1, Math.floor(dayOfMonth)));
   const period = periodOf();
   const { data: sched, error } = await db().from('rent_schedules')
-    .insert({ source_vaquita_id: vaquitaId, day_of_month: day, last_period: period }).select('id').single();
+    .insert({ source_bill_id: billId, day_of_month: day, last_period: period }).select('id').single();
   if (error) throw error;
   const { error: e2 } = await db().from('rent_members').insert(people.map((p, position) => ({
     schedule_id: sched.id, name: p.name, is_organizer: p.isOrganizer, amount_cents: p.amountCents, position,
   })));
   if (e2) throw e2;
-  const { error: e3 } = await db().from('vaquitas').update({ series_id: sched.id, period }).eq('id', vaquitaId);
+  const { error: e3 } = await db().from('bills').update({ series_id: sched.id, period }).eq('id', billId);
   if (e3) throw e3;
   return sched.id as string;
 }
@@ -77,7 +77,7 @@ export async function getMembers(scheduleId: string): Promise<RentMember[]> {
 }
 
 export interface PeriodResult {
-  vaquitaId: string | null;
+  billId: string | null;
   period: string;
   skipped?: 'already_charged' | 'paused';
   sent: string[];        // nombres a los que se les mandó el push CoDi
@@ -86,13 +86,13 @@ export interface PeriodResult {
 }
 
 /**
- * Crea la vaquita del mes y manda los cobros CoDi automáticos.
+ * Creal cobro del mes y manda los cobros CoDi automáticos.
  * Idempotente por periodo: el UPDATE condicional de last_period "aparta" el mes, así dos corridas
  * simultáneas del cron nunca cobran dos veces (además hay un índice único series_id + period).
  */
 export async function runRentPeriod(scheduleId: string, period: string, opts: { force?: boolean } = {}): Promise<PeriodResult> {
   const sched = await getSchedule(scheduleId);
-  const empty = { vaquitaId: null, period, sent: [], failed: [], withoutAuto: [] };
+  const empty = { billId: null, period, sent: [], failed: [], withoutAuto: [] };
   if (!sched.active && !opts.force) return { ...empty, skipped: 'paused' };
 
   const { data: claimed, error: claimErr } = await db().from('rent_schedules')
@@ -105,8 +105,8 @@ export async function runRentPeriod(scheduleId: string, period: string, opts: { 
   let newId: string | null = null;
   try {
     const [{ data: source, error: e1 }, { data: secrets, error: e2 }, members] = await Promise.all([
-      db().from('vaquitas').select('*').eq('id', sched.source_vaquita_id).single(),
-      db().from('vaquita_secrets').select('*').eq('vaquita_id', sched.source_vaquita_id).single(),
+      db().from('bills').select('*').eq('id', sched.source_bill_id).single(),
+      db().from('bill_secrets').select('*').eq('bill_id', sched.source_bill_id).single(),
       getMembers(scheduleId),
     ]);
     if (e1 || e2) throw e1 ?? e2;
@@ -115,31 +115,31 @@ export async function runRentPeriod(scheduleId: string, period: string, opts: { 
     const now = new Date().toISOString();
     const title = `Renta de ${monthLabel(period)}`;
     const total = members.reduce((a, m) => a + m.amount_cents, 0);
-    const { error: e3 } = await db().from('vaquitas').insert({
+    const { error: e3 } = await db().from('bills').insert({
       id: newId, kind: 'renta', title, organizer_name: source.organizer_name, status: 'collecting',
       total_cents: total, closed_at: now, series_id: scheduleId, period, organizer_pays: source.organizer_pays ?? 'before',
     });
     if (e3) throw e3;
     // Mismo token de organizador y misma cuenta para recibir que la renta original.
-    const { error: e4 } = await db().from('vaquita_secrets').insert({
-      vaquita_id: newId, admin_token: secrets.admin_token, bank_account_id: secrets.bank_account_id, clabe_last4: secrets.clabe_last4,
+    const { error: e4 } = await db().from('bill_secrets').insert({
+      bill_id: newId, admin_token: secrets.admin_token, bank_account_id: secrets.bank_account_id, clabe_last4: secrets.clabe_last4,
       host_id: secrets.host_id ?? null,
     });
     if (e4) throw e4;
     const { data: participants, error: e5 } = await db().from('participants').insert(members.map((m) => {
       const paid = m.is_organizer || m.amount_cents === 0;
-      return { vaquita_id: newId, name: m.name, is_organizer: m.is_organizer, amount_cents: m.amount_cents, status: paid ? 'paid' : 'pending', paid_at: paid ? now : null };
+      return { bill_id: newId, name: m.name, is_organizer: m.is_organizer, amount_cents: m.amount_cents, status: paid ? 'paid' : 'pending', paid_at: paid ? now : null };
     })).select('id, name, is_organizer, amount_cents');
     if (e5) throw e5;
 
-    const result: PeriodResult = { vaquitaId: newId, period, sent: [], failed: [], withoutAuto: [] };
+    const result: PeriodResult = { billId: newId, period, sent: [], failed: [], withoutAuto: [] };
     for (const m of members) {
       if (m.is_organizer || m.amount_cents === 0) continue;
       const p = (participants ?? []).find((x) => x.name === m.name);
       if (!p) continue;
       if (!m.phone || !m.auto_consent_at) { result.withoutAuto.push(m.name); continue; }
       const charge = (expirationSec?: number) => createCodiCharge({
-        vaquitaId: newId!, vaquitaTitle: title, participantId: p.id, amountCents: m.amount_cents,
+        billId: newId!, billTitle: title, participantId: p.id, amountCents: m.amount_cents,
         method: 'pn', phone: m.phone!, expirationSec,
       });
       try {
@@ -161,7 +161,7 @@ export async function runRentPeriod(scheduleId: string, period: string, opts: { 
     return result;
   } catch (e) {
     // Liberamos el mes para poder reintentar.
-    if (newId) await db().from('vaquitas').delete().eq('id', newId);
+    if (newId) await db().from('bills').delete().eq('id', newId);
     await db().from('rent_schedules').update({ last_period: sched.last_period }).eq('id', scheduleId).eq('last_period', period);
     throw e;
   }

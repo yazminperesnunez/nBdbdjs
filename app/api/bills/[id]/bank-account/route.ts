@@ -1,6 +1,6 @@
 import { handle, HttpError, json } from '@/lib/http';
 import { pey } from '@/lib/pey';
-import { assertAdmin } from '@/lib/vaquitas';
+import { assertAdmin } from '@/lib/bills';
 
 export const runtime = 'nodejs';
 
@@ -17,7 +17,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
 });
 
 /**
- * Versión anterior: registrar una CLABE directo en una vaquita, sin cuenta de anfitrión ni celular verificado.
+ * Versión anterior: registrar una CLABE directo en un cobro, sin cuenta de anfitrión ni celular verificado.
  * Se cerró: permitía cobrar sin verificar quién recibe y llenar pey de cuentas. Ahora la CLABE vive en la cuenta
  * de anfitrión (con PIN, celular verificado con CoDi y aviso de cambios).
  */

@@ -1,5 +1,5 @@
 import { handle, json, readJson } from '@/lib/http';
-import { lockParticipant } from '@/lib/vaquitas';
+import { lockParticipant } from '@/lib/bills';
 import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';

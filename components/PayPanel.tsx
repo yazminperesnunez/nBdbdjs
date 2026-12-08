@@ -12,10 +12,10 @@ import HelpTip from './HelpTip';
 type Step = 'idle' | 'sent' | 'qr' | 'demo' | 'nocodi';
 interface PayResponse { demo?: boolean; method: 'pn' | 'qr'; qrImage?: string | null; qrString?: string }
 
-const PHONE_KEY = 'vaquita:phone';
+const PHONE_KEY = 'quackpay:phone';
 
-export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
-  vaquitaId: string; participant: Participant;
+export default function PayPanel({ billId, participant, monthlyDay }: {
+  billId: string; participant: Participant;
   monthlyDay?: number | null; // renta que se cobra sola: ofrece "cóbrame automático cada mes"
 }) {
   const [phone, setPhone] = useState('');
@@ -36,9 +36,9 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
     setBusy(true); setError(null); setChecked(false);
     try {
       if (method === 'pn') store.set(PHONE_KEY, phone);
-      const r = await post<PayResponse & { autoMonthly?: boolean }>(`/api/vaquitas/${vaquitaId}/pay`, {
+      const r = await post<PayResponse & { autoMonthly?: boolean }>(`/api/bills/${billId}/pay`, {
         participantId: participant.id, method, phone, autoMonthly: Boolean(monthlyDay && autoMonthly),
-      }, creds(vaquitaId));
+      }, creds(billId));
       if (r.autoMonthly) setAutoSaved(true);
       if (r.demo) { setStep('demo'); return; }
       if (method === 'qr') {
@@ -60,14 +60,14 @@ export default function PayPanel({ vaquitaId, participant, monthlyDay }: {
   async function check() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ paid: boolean }>(`/api/vaquitas/${vaquitaId}/check`, { participantId: participant.id }, creds(vaquitaId));
+      const r = await post<{ paid: boolean }>(`/api/bills/${billId}/check`, { participantId: participant.id }, creds(billId));
       setChecked(!r.paid);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
   async function simulate() {
     setBusy(true); setError(null);
-    try { await post(`/api/vaquitas/${vaquitaId}/demo-pay`, { participantId: participant.id }, creds(vaquitaId)); }
+    try { await post(`/api/bills/${billId}/demo-pay`, { participantId: participant.id }, creds(billId)); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 

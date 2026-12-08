@@ -14,8 +14,8 @@ import { DAY, HOUR, MIN, clientIpHash, enforce } from './rate-limit';
 import { assertSafeText } from './abuse';
 import { emailTemplates, isValidEmail, sendEmail } from './email';
 
-// Anfitrión = quien organiza vaquitas y recibe el dinero. Se registra una vez con su celular y un PIN,
-// y su CLABE queda guardada (registrada en pey) para todas sus vaquitas.
+// Anfitrión = quien organiza cobros y recibe el dinero. Se registra una vez con su celular y un PIN,
+// y su CLABE queda guardada (registrada en pey) para todas sus cobros.
 
 export interface Host {
   id: string;
@@ -346,11 +346,11 @@ export async function refreshHostStatus(host: Host): Promise<Host> {
 }
 
 /**
- * ¿A qué cuenta cobra una vaquita? Solo a la CLABE propia de quien organiza.
+ * ¿A qué cuenta cobra un cobro? Solo a la CLABE propia de quien organiza.
  * La cuenta por defecto (PEY_DEFAULT_BANK_ACCOUNT_ID) solo la usa el anfitrión marcado como dueño (is_owner).
  */
 export async function receivingAccountFor(secrets: { bank_account_id: string | null; host_id?: string | null }): Promise<string | null> {
-  if (secrets.bank_account_id) return secrets.bank_account_id; // CLABE registrada directo en esa vaquita (versión anterior)
+  if (secrets.bank_account_id) return secrets.bank_account_id; // CLABE registrada directo en ese cobro (versión anterior)
   if (!secrets.host_id) return null;
   const { data } = await db().from('hosts').select('*').eq('id', secrets.host_id).maybeSingle();
   if (!data) return null;

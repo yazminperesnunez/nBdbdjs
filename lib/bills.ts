@@ -3,25 +3,25 @@ import { timingSafeEqual } from 'node:crypto';
 import { db } from './supabase-server';
 import { HttpError } from './http';
 import { closeShares, computeLockShare, isBillCovered, lockSnapshot, type LockShare, type UnclaimedPolicy } from './split';
-import type { Claim, Item, Participant, Vaquita } from './types';
+import type { Claim, Item, Participant, Bill } from './types';
 
-/** Forma válida de un id de vaquita / de participante: lo raro ni llega a la base (404 directo). */
-export const isVaquitaId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{4,32}$/i.test(id);
+/** Forma válida de un id de cobro / de participante: lo raro ni llega a la base (404 directo). */
+export const isBillId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{4,32}$/i.test(id);
 export const isUuid = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
-export async function getVaquita(id: string): Promise<Vaquita> {
-  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos ese cobro.');
-  const { data, error } = await db().from('vaquitas').select('*').eq('id', id).maybeSingle();
+export async function getBill(id: string): Promise<Bill> {
+  if (!isBillId(id)) throw new HttpError(404, 'No encontramos ese cobro.');
+  const { data, error } = await db().from('bills').select('*').eq('id', id).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, 'No encontramos ese cobro.');
-  return data as Vaquita;
+  return data as Bill;
 }
 
 export async function getSecrets(id: string) {
-  if (!isVaquitaId(id)) throw new HttpError(404, 'No encontramos ese cobro.');
-  const { data, error } = await db().from('vaquita_secrets').select('*').eq('vaquita_id', id).single();
+  if (!isBillId(id)) throw new HttpError(404, 'No encontramos ese cobro.');
+  const { data, error } = await db().from('bill_secrets').select('*').eq('bill_id', id).single();
   if (error) throw error;
-  return data as { vaquita_id: string; admin_token: string; bank_account_id: string | null; clabe_last4: string | null; host_id: string | null };
+  return data as { bill_id: string; admin_token: string; bank_account_id: string | null; clabe_last4: string | null; host_id: string | null };
 }
 
 export async function assertAdmin(id: string, token: unknown) {
@@ -32,10 +32,10 @@ export async function assertAdmin(id: string, token: unknown) {
   return secrets;
 }
 
-export async function getParticipant(vaquitaId: string, participantId: unknown): Promise<Participant> {
+export async function getParticipant(billId: string, participantId: unknown): Promise<Participant> {
   if (typeof participantId !== 'string') throw new HttpError(400, 'Falta participantId.');
   const { data, error } = await db().from('participants').select('*')
-    .eq('id', participantId).eq('vaquita_id', vaquitaId).maybeSingle();
+    .eq('id', participantId).eq('bill_id', billId).maybeSingle();
   if (error) throw error;
   if (!data) throw new HttpError(404, 'No encontramos a esa persona en este cobro.');
   return data as Participant;
@@ -48,11 +48,11 @@ const toSplitClaims = (claims: Claim[]) => claims.map((c) => ({
 }));
 const toSplitItems = (items: Item[]) => items.map((i) => ({ id: i.id, lineTotalCents: i.line_total_cents }));
 
-async function loadVaquitaData(id: string) {
+async function loadBillData(id: string) {
   const [{ data: items, error: e1 }, { data: participants, error: e2 }, { data: claims, error: e3 }] = await Promise.all([
-    db().from('items').select('*').eq('vaquita_id', id),
-    db().from('participants').select('*').eq('vaquita_id', id).order('created_at'),
-    db().from('claims').select('*').eq('vaquita_id', id),
+    db().from('items').select('*').eq('bill_id', id),
+    db().from('participants').select('*').eq('bill_id', id).order('created_at'),
+    db().from('claims').select('*').eq('bill_id', id),
   ]);
   if (e1 || e2 || e3) throw e1 ?? e2 ?? e3;
   return { items: (items ?? []) as Item[], participants: (participants ?? []) as Participant[], claims: (claims ?? []) as Claim[] };
@@ -63,12 +63,12 @@ async function loadVaquitaData(id: string) {
  * - Quien ya congeló su parte conserva su monto (y su estado de pago).
  * - El organizador ya pagó (o pagará) la cuenta en el restaurante: su parte queda como pagada.
  */
-export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy: UnclaimedPolicy, assignTo?: string) {
-  const vaquita = await getVaquita(id);
-  if (vaquita.status !== 'selecting') throw new HttpError(409, 'Este cobro ya está cerrado.');
+export async function closeBill(id: string, mode: CloseMode, unclaimedPolicy: UnclaimedPolicy, assignTo?: string) {
+  const bill = await getBill(id);
+  if (bill.status !== 'selecting') throw new HttpError(409, 'Este cobro ya está cerrado.');
 
-  const pre = await loadVaquitaData(id);
-  const restaurant = vaquita.mode === 'restaurant';
+  const pre = await loadBillData(id);
+  const restaurant = bill.mode === 'restaurant';
   if (restaurant ? pre.participants.length < 1 : pre.participants.length < 2) {
     throw new HttpError(400, restaurant ? 'Todavía no se une nadie de la mesa.' : 'Se necesitan al menos 2 personas para dividir.');
   }
@@ -79,21 +79,21 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
   }
 
   // 1) Cambio atómico de estado: desde aquí nadie más puede congelar (lock_participant exige 'selecting'
-  //    y bloquea la fila de la vaquita, así que este UPDATE espera a cualquier congelado en curso).
+  //    y bloquea la fila del cobro, así que este UPDATE espera a cualquier congelado en curso).
   const now = new Date().toISOString();
-  const { data: flipped, error: flipErr } = await db().from('vaquitas')
+  const { data: flipped, error: flipErr } = await db().from('bills')
     .update({ status: 'collecting', closed_at: now }).eq('id', id).eq('status', 'selecting').select('id');
   if (flipErr) throw flipErr;
   if (!flipped || flipped.length === 0) throw new HttpError(409, 'Este cobro ya está cerrado.');
 
   try {
     // 2) Leemos el estado definitivo (con los congelados que hayan entrado justo antes) y calculamos.
-    const { items, participants: ps, claims } = await loadVaquitaData(id);
+    const { items, participants: ps, claims } = await loadBillData(id);
     const { shares, totalCents, uncoveredCents } = closeShares({
       items: toSplitItems(items),
       claims: toSplitClaims(claims),
       participants: ps.map((p) => ({ id: p.id, isOrganizer: p.is_organizer, lockedAmountCents: p.locked_at ? p.amount_cents ?? 0 : null })),
-      tipPercent: Number(vaquita.tip_percent),
+      tipPercent: Number(bill.tip_percent),
       mode,
       unclaimedPolicy,
       assignTo,
@@ -115,7 +115,7 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
       if (error) throw error;
     }
 
-    const { error: totErr } = await db().from('vaquitas').update({ total_cents: totalCents }).eq('id', id);
+    const { error: totErr } = await db().from('bills').update({ total_cents: totalCents }).eq('id', id);
     if (totErr) throw totErr;
 
     // 3) Si ya no queda nadie por pagar (p. ej. todos congelaron y pagaron), se completa.
@@ -123,16 +123,16 @@ export async function closeVaquita(id: string, mode: CloseMode, unclaimedPolicy:
     return { shares, totalCents };
   } catch (e) {
     // Regresamos a 'selecting' para poder reintentar el cierre.
-    await db().from('vaquitas').update({ status: 'selecting', closed_at: null }).eq('id', id).eq('status', 'collecting');
+    await db().from('bills').update({ status: 'selecting', closed_at: null }).eq('id', id).eq('status', 'collecting');
     throw e;
   }
 }
 
 async function completeIfAllPaid(id: string) {
-  const { data: pending, error } = await db().from('participants').select('id').eq('vaquita_id', id).neq('status', 'paid').limit(1);
+  const { data: pending, error } = await db().from('participants').select('id').eq('bill_id', id).neq('status', 'paid').limit(1);
   if (error) throw error;
   if (!pending || pending.length === 0) {
-    const { error: e2 } = await db().from('vaquitas').update({ status: 'complete', completed_at: new Date().toISOString() }).eq('id', id).eq('status', 'collecting');
+    const { error: e2 } = await db().from('bills').update({ status: 'complete', completed_at: new Date().toISOString() }).eq('id', id).eq('status', 'collecting');
     if (e2) throw e2;
   }
 }
@@ -140,13 +140,13 @@ async function completeIfAllPaid(id: string) {
 /**
  * "Ya terminé, pagar mi parte": congela la parte de un participante mientras los demás siguen eligiendo.
  * El cálculo vive en lib/split.ts (computeLockShare); la función SQL lock_participant lo aplica dentro de un
- * lock de la vaquita y lo rechaza si el estado cambió en medio (LOCK_CONFLICT) → recalculamos y reintentamos.
+ * lock del cobro y lo rechaza si el estado cambió en medio (LOCK_CONFLICT) → recalculamos y reintentamos.
  */
-export async function lockParticipant(vaquitaId: string, participantId: string, personalTipPercent?: number): Promise<LockShare> {
+export async function lockParticipant(billId: string, participantId: string, personalTipPercent?: number): Promise<LockShare> {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const vaquita = await getVaquita(vaquitaId);
-    if (vaquita.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró: tu parte ya está calculada.');
-    const { items, participants, claims } = await loadVaquitaData(vaquitaId);
+    const bill = await getBill(billId);
+    if (bill.status !== 'selecting') throw new HttpError(409, 'La cuenta ya se cerró: tu parte ya está calculada.');
+    const { items, participants, claims } = await loadBillData(billId);
     const me = participants.find((p) => p.id === participantId);
     if (!me) throw new HttpError(404, 'No encontramos a esa persona en este cobro.');
     if (me.is_organizer) throw new HttpError(400, 'Quien organiza paga al final.');
@@ -157,7 +157,7 @@ export async function lockParticipant(vaquitaId: string, participantId: string, 
       claims: toSplitClaims(claims),
       participantId,
       // Restaurante: cada quien elige su propina al pagar (voluntaria). Amigos: la propina del grupo.
-      tipPercent: vaquita.mode === 'restaurant' ? clampTip(personalTipPercent) : Number(vaquita.tip_percent),
+      tipPercent: bill.mode === 'restaurant' ? clampTip(personalTipPercent) : Number(bill.tip_percent),
       lockedParticipantIds: participants.filter((p) => p.locked_at).map((p) => p.id),
     };
     const share = computeLockShare(input);
@@ -221,10 +221,10 @@ const clampTip = (t: unknown) => {
  * Restaurante: cuando los comensales ya congelaron y pagaron toda la cuenta de la mesa, se completa sola
  * (sin que el mesero tenga que cerrar). Quien se unió pero no marcó nada queda en $0.
  */
-export async function completeRestaurantIfCovered(vaquitaId: string): Promise<boolean> {
-  const vaquita = await getVaquita(vaquitaId);
-  if (vaquita.mode !== 'restaurant' || vaquita.status !== 'selecting') return false;
-  const { items, participants, claims } = await loadVaquitaData(vaquitaId);
+export async function completeRestaurantIfCovered(billId: string): Promise<boolean> {
+  const bill = await getBill(billId);
+  if (bill.mode !== 'restaurant' || bill.status !== 'selecting') return false;
+  const { items, participants, claims } = await loadBillData(billId);
   if (!isBillCovered(toSplitItems(items), toSplitClaims(claims))) return false;
   const payers = participants.filter((p) => p.locked_at);
   if (payers.length === 0 || payers.some((p) => p.status !== 'paid')) return false;
@@ -232,8 +232,8 @@ export async function completeRestaurantIfCovered(vaquitaId: string): Promise<bo
   const idle = participants.filter((p) => !p.locked_at).map((p) => p.id);
   if (idle.length) await db().from('participants').update({ amount_cents: 0, status: 'paid', paid_at: now }).in('id', idle);
   const total = payers.reduce((a, p) => a + (p.amount_cents ?? 0), 0);
-  const { error } = await db().from('vaquitas').update({ status: 'complete', total_cents: total, closed_at: now, completed_at: now })
-    .eq('id', vaquitaId).eq('status', 'selecting');
+  const { error } = await db().from('bills').update({ status: 'complete', total_cents: total, closed_at: now, completed_at: now })
+    .eq('id', billId).eq('status', 'selecting');
   if (error) throw error;
   return true;
 }

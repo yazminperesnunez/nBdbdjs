@@ -17,7 +17,7 @@ interface Host {
   codiStatus: string | null; canReceive: boolean; kind: 'person' | 'restaurant'; slug: string | null; tablesCount: number;
   phoneVerified?: boolean; email?: string | null;
 }
-interface MyVaquita { id: string; title: string; kind: string; mode?: string; table_label?: string | null; status: string; total_cents: number; created_at: string; adminToken: string }
+interface MyBill { id: string; title: string; kind: string; mode?: string; table_label?: string | null; status: string; total_cents: number; created_at: string; adminToken: string }
 
 const STATUS: Record<string, { text: string; ok: boolean }> = {
   ACTIVE: { text: '✓ Activa ante Banxico: ya puedes recibir pagos CoDi', ok: true },
@@ -39,7 +39,7 @@ export default function Anfitrion() {
   const [pin, setPin] = useState('');
   const [clabe, setClabe] = useState('');
   const [holder, setHolder] = useState('');
-  const [vaquitas, setVaquitas] = useState<MyVaquita[]>([]);
+  const [bills, setBills] = useState<MyBill[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkId, setLinkId] = useState<string | null>(null);
@@ -51,8 +51,8 @@ export default function Anfitrion() {
   const [email, setEmail] = useState('');
   const [back, setBack] = useState<string | null>(null);
 
-  const loadVaquitas = useCallback(() => {
-    fetch('/api/host/vaquitas').then((r) => (r.ok ? r.json() : { vaquitas: [] })).then((j) => setVaquitas(j.vaquitas ?? [])).catch(() => {});
+  const loadBills = useCallback(() => {
+    fetch('/api/host/bills').then((r) => (r.ok ? r.json() : { bills: [] })).then((j) => setBills(j.bills ?? [])).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -82,7 +82,7 @@ export default function Anfitrion() {
       refresh();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  useEffect(() => { if (host) loadVaquitas(); }, [host, loadVaquitas]);
+  useEffect(() => { if (host) loadBills(); }, [host, loadBills]);
   // El encabezado y los banners de toda la app se enteran al instante de que entraste, saliste o cambiaste algo
   useEffect(() => { if (host !== undefined) announceHost(host as HostSummary | null); }, [host]);
 
@@ -104,14 +104,14 @@ export default function Anfitrion() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
-  async function linkVaquita() {
+  async function linkBill() {
     if (!linkId) return;
     const token = store.get(adminKey(linkId));
     if (!token) { setError('Abre esta página desde el celular donde creaste el cobro.'); return; }
     setBusy(true); setError(null);
     try {
-      await post(`/api/vaquitas/${linkId}/receiving`, { adminToken: token });
-      setLinked(true); loadVaquitas();
+      await post(`/api/bills/${linkId}/receiving`, { adminToken: token });
+      setLinked(true); loadBills();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -141,15 +141,15 @@ export default function Anfitrion() {
 
   async function logoutAll() {
     await post('/api/host/logout-all', {}).catch(() => {});
-    setHost(null); setVaquitas([]);
+    setHost(null); setBills([]);
   }
 
   async function logout() {
     await post('/api/host/logout', {}).catch(() => {});
-    setHost(null); setVaquitas([]);
+    setHost(null); setBills([]);
   }
 
-  function openVaquita(v: MyVaquita) {
+  function openBill(v: MyBill) {
     // Desde cualquier celular: guardamos el token de organizador que nos dio el servidor.
     if (v.adminToken) store.set(adminKey(v.id), v.adminToken);
     router.push(`/v/${v.id}`);
@@ -246,7 +246,7 @@ export default function Anfitrion() {
       {linkId && !linked && (
         <div className="card stack">
           <h2>¿Recibir el dinero de este cobro en tu cuenta?</h2>
-          <button className="btn" disabled={busy} onClick={linkVaquita}>Sí, recibir en mi cuenta</button>
+          <button className="btn" disabled={busy} onClick={linkBill}>Sí, recibir en mi cuenta</button>
         </div>
       )}
       {linked && linkId && (
@@ -322,13 +322,13 @@ export default function Anfitrion() {
         </div>
       )}
 
-      {vaquitas.length > 0 && (
+      {bills.length > 0 && (
         <div className="card">
           <h2>{isRestaurant ? 'Cuentas de mesa' : 'Mis cobros'}</h2>
           <ul className="people">
-            {vaquitas.map((v) => (
+            {bills.map((v) => (
               <li key={v.id}>
-                <button className="btn ghost" style={{ padding: 0, minHeight: 0, textAlign: 'left' }} onClick={() => openVaquita(v)}>
+                <button className="btn ghost" style={{ padding: 0, minHeight: 0, textAlign: 'left' }} onClick={() => openBill(v)}>
                   <span className="row" style={{ gap: 8 }}><Icon name={v.mode === 'restaurant' ? 'store' : v.kind === 'renta' ? 'home' : 'receipt'} size={18} /> {v.title}</span>
                 </button>
                 <span className="row small">

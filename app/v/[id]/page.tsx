@@ -1,6 +1,6 @@
-import VaquitaView from '@/components/VaquitaView';
+import BillView from '@/components/BillView';
 
-export default async function VaquitaPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BillPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <VaquitaView id={id} />;
+  return <BillView id={id} />;
 }

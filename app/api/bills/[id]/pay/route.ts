@@ -2,7 +2,7 @@ import { db } from '@/lib/supabase-server';
 import { handle, HttpError, json, readJson } from '@/lib/http';
 import { createCodiCharge } from '@/lib/charges';
 import { saveAutoConsent } from '@/lib/rent';
-import { getVaquita } from '@/lib/vaquitas';
+import { getBill } from '@/lib/bills';
 import { requireParticipant } from '@/lib/participant-auth';
 import { DAY, HOUR, clientIpHash, enforce } from '@/lib/rate-limit';
 
@@ -28,11 +28,11 @@ const PUSH_COOLDOWN_SEC = 60;
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const body = await readJson<PayBody>(req);
-  const vaquita = await getVaquita(id);
+  const bill = await getBill(id);
   const participant = await requireParticipant(req, id, body.participantId);
   // Se puede pagar cuando el organizador cerró, o antes si la persona ya congeló su parte ("Ya terminé").
-  const canPay = vaquita.status === 'collecting' || (vaquita.status === 'selecting' && Boolean(participant.locked_at));
-  if (!canPay) throw new HttpError(409, vaquita.status === 'complete' ? 'Este cobro ya está pagado completo.' : 'El organizador todavía no cierra la cuenta.');
+  const canPay = bill.status === 'collecting' || (bill.status === 'selecting' && Boolean(participant.locked_at));
+  if (!canPay) throw new HttpError(409, bill.status === 'complete' ? 'Este cobro ya está pagado completo.' : 'El organizador todavía no cierra la cuenta.');
 
   if (participant.status === 'paid') throw new HttpError(409, 'Ya pagaste tu parte.');
   // Si un pago llegó incompleto, solo se cobra lo que falta.
@@ -44,11 +44,11 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const phone = (body.phone ?? '').replace(/\D/g, '').slice(-10);
   if (method === 'pn' && !/^[0-9]{10}$/.test(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
 
-  // Frenos contra cobros molestos o falsos a números ajenos: por número destino, por IP y por vaquita.
+  // Frenos contra cobros molestos o falsos a números ajenos: por número destino, por IP y por cobro.
   const ip = clientIpHash(req);
   const rules = [
     { key: `charge:ip:${ip}`, max: 20, windowSec: HOUR },
-    { key: `charge:vaquita:${id}`, max: 120, windowSec: HOUR },
+    { key: `charge:bill:${id}`, max: 120, windowSec: HOUR },
   ];
   if (method === 'pn') {
     rules.push({ key: `charge:phone:${phone}`, max: 4, windowSec: HOUR }, { key: `charge:phone-day:${phone}`, max: 10, windowSec: DAY });
@@ -67,13 +67,13 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   }
 
   const result = await createCodiCharge({
-    vaquitaId: id, vaquitaTitle: vaquita.title, participantId: participant.id, amountCents, method, phone,
+    billId: id, billTitle: bill.title, participantId: participant.id, amountCents, method, phone,
   });
 
   // Renta mensual: si la persona aceptó, guardamos su número para mandarle el cobro CoDi solo cada mes.
-  if (body.autoMonthly && method === 'pn' && vaquita.series_id) {
-    await saveAutoConsent(vaquita.series_id, participant.name, phone);
+  if (body.autoMonthly && method === 'pn' && bill.series_id) {
+    await saveAutoConsent(bill.series_id, participant.name, phone);
   }
 
-  return json({ ...result, autoMonthly: Boolean(body.autoMonthly && method === 'pn' && vaquita.series_id) });
+  return json({ ...result, autoMonthly: Boolean(body.autoMonthly && method === 'pn' && bill.series_id) });
 });

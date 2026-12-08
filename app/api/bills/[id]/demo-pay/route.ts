@@ -1,7 +1,7 @@
 import { db } from '@/lib/supabase-server';
 import { env } from '@/lib/env';
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { completeRestaurantIfCovered, recordPayment } from '@/lib/vaquitas';
+import { completeRestaurantIfCovered, recordPayment } from '@/lib/bills';
 import { requireParticipant } from '@/lib/participant-auth';
 
 export const runtime = 'nodejs';

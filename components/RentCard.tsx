@@ -15,28 +15,28 @@ interface AdminInfo {
   months: Array<{ id: string; period: string | null; status: string; total_cents: number }>;
 }
 
-interface RunResult { vaquitaId: string; sent: string[]; failed: string[]; withoutAuto: string[] }
+interface RunResult { billId: string; sent: string[]; failed: string[]; withoutAuto: string[] }
 
 const STATUS: Record<string, string> = { complete: '✓ completa', collecting: 'cobrando', selecting: 'abierta' };
 
 /** Panel del organizador: renta que se cobra sola cada mes. */
-export function RentAdminCard({ vaquitaId, adminToken, currentId }: { vaquitaId: string; adminToken: string; currentId: string }) {
+export function RentAdminCard({ billId, adminToken, currentId }: { billId: string; adminToken: string; currentId: string }) {
   const [info, setInfo] = useState<AdminInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    fetch(`/api/vaquitas/${vaquitaId}/rent`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
+    fetch(`/api/bills/${billId}/rent`, { headers: { 'x-admin-token': adminToken }, cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then(setInfo).catch(() => setInfo(null));
-  }, [vaquitaId, adminToken]);
+  }, [billId, adminToken]);
   useEffect(load, [load]);
 
   async function act(action: 'run_next' | 'pause' | 'resume') {
     if (action === 'run_next' && !window.confirm(`¿Cobrar ${info?.nextRunLabel} ahora? Se manda el cobro CoDi a quien tiene cobro automático.`)) return;
     setBusy(true); setError(null); setMsg(null);
     try {
-      const r = await post<RunResult & { active?: boolean }>(`/api/vaquitas/${vaquitaId}/rent`, { action, adminToken });
+      const r = await post<RunResult & { active?: boolean }>(`/api/bills/${billId}/rent`, { action, adminToken });
       if (action === 'run_next') {
         const parts = [
           r.sent.length ? `Cobro CoDi enviado a ${r.sent.join(', ')}` : null,
@@ -94,17 +94,17 @@ export function RentAdminCard({ vaquitaId, adminToken, currentId }: { vaquitaId:
 }
 
 /** Línea para el roomie: día de cobro y su cobro automático (con opción de apagarlo). */
-export function RentRoommateInfo({ vaquitaId, participantId }: { vaquitaId: string; participantId: string }) {
+export function RentRoommateInfo({ billId, participantId }: { billId: string; participantId: string }) {
   const [info, setInfo] = useState<{ dayOfMonth: number; active: boolean; myAuto: boolean } | null>(null);
   const load = useCallback(() => {
-    fetch(`/api/vaquitas/${vaquitaId}/rent?participantId=${encodeURIComponent(participantId)}`, { headers: creds(vaquitaId), cache: 'no-store' })
+    fetch(`/api/bills/${billId}/rent?participantId=${encodeURIComponent(participantId)}`, { headers: creds(billId), cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null)).then(setInfo).catch(() => setInfo(null));
-  }, [vaquitaId, participantId]);
+  }, [billId, participantId]);
   useEffect(load, [load]);
 
   async function optOut() {
     if (!window.confirm('¿Apagar tu cobro automático? Los siguientes meses pagarás con la liga.')) return;
-    await post(`/api/vaquitas/${vaquitaId}/rent`, { action: 'optout', participantId }, creds(vaquitaId)).catch(() => {});
+    await post(`/api/bills/${billId}/rent`, { action: 'optout', participantId }, creds(billId)).catch(() => {});
     load();
   }
 

@@ -109,7 +109,7 @@ export default function NuevaCuenta() {
     }
     setSaving(true);
     try {
-      const r = await post<{ id: string; adminToken: string; participantId: string | null; participantToken?: string }>('/api/vaquitas', {
+      const r = await post<{ id: string; adminToken: string; participantId: string | null; participantToken?: string }>('/api/bills', {
         kind: 'cuenta', title, organizerName: name, tipPercent: tip, organizerPays, items, tableLabel: table,
       });
       store.set(adminKey(r.id), r.adminToken);

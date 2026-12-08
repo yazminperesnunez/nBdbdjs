@@ -1,5 +1,5 @@
 import { handle, HttpError, json, readJson } from '@/lib/http';
-import { assertAdmin, closeVaquita, type CloseMode } from '@/lib/vaquitas';
+import { assertAdmin, closeBill, type CloseMode } from '@/lib/bills';
 import type { UnclaimedPolicy } from '@/lib/split';
 
 export const runtime = 'nodejs';
@@ -16,6 +16,6 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const policy: UnclaimedPolicy = body.unclaimedPolicy === 'organizer' || body.unclaimedPolicy === 'assign' ? body.unclaimedPolicy : 'split_equally';
   if (body.mode && body.mode !== 'equal' && body.mode !== 'items') throw new HttpError(400, 'Modo inválido.');
 
-  const result = await closeVaquita(id, mode, policy, policy === 'assign' ? body.assignTo : undefined);
+  const result = await closeBill(id, mode, policy, policy === 'assign' ? body.assignTo : undefined);
   return json(result);
 });
