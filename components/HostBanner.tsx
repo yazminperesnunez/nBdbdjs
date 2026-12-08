@@ -1,22 +1,36 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useHost } from '@/lib/host-client';
+import Icon, { Avatar } from './Icon';
 
-/** En las pantallas de crear: ¿a qué cuenta va a llegar el dinero? */
+/** En las pantallas de crear: con qué cuenta cobras (o que falta entrar). */
 export default function HostBanner() {
-  const [host, setHost] = useState<{ name: string; clabeLast4: string | null; canReceive: boolean } | null | undefined>(undefined);
-  useEffect(() => {
-    fetch('/api/host/me').then((r) => r.json()).then((j) => setHost(j.host ?? null)).catch(() => setHost(null));
-  }, []);
-  if (host === undefined) return null;
-  if (host?.canReceive) {
-    return <p className="small muted">💰 Recibes en {host.clabeLast4 ? `tu CLABE ···· ${host.clabeLast4}` : 'tu cuenta'} · <Link href="/anfitrion">{host.name}</Link></p>;
+  const host = useHost();
+  if (host === undefined) return <div className="skeleton" style={{ height: 52, borderRadius: 16, margin: '6px 0 14px' }} />;
+  if (!host) {
+    return (
+      <div className="host-strip guest">
+        <Icon name="users" size={20} />
+        <span className="small">¿Tú vas a recibir el dinero? <b>Entra como anfitrión</b> (es una sola vez).</span>
+        <Link href="/anfitrion" className="small">Entrar</Link>
+      </div>
+    );
+  }
+  if (!host.canReceive) {
+    return (
+      <div className="host-strip warn">
+        <Avatar name={host.name} size={30} />
+        <span className="small">Entraste como <b>{host.name.split(' ')[0]}</b>, pero falta {host.phoneVerified === false ? 'verificar tu celular y ' : ''}guardar tu CLABE.</span>
+        <Link href="/anfitrion" className="small">Completar</Link>
+      </div>
+    );
   }
   return (
-    <p className="notice small">
-      {host ? 'Guarda tu CLABE para poder cobrar. ' : 'Para recibir el dinero entra como anfitrión (se hace una vez). '}
-      <Link href="/anfitrion">{host ? 'Guardar CLABE' : 'Entrar o registrarme'}</Link>
-    </p>
+    <div className="host-strip ok">
+      <Avatar name={host.name} size={30} />
+      <span className="small">Cobras como <b>{host.name.split(' ')[0]}</b> · el dinero llega a {host.clabeLast4 ? <b>CLABE ···{host.clabeLast4}</b> : 'tu cuenta'}</span>
+      <Icon name="shield" size={18} />
+    </div>
   );
 }

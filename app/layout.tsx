@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import { DuckMark, Wordmark } from '@/components/Logo';
+import HostChip from '@/components/HostChip';
 import './globals.css';
 
 // Títulos: geométrica y amigable. Números y texto: Inter con dígitos tabulares.
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <header className="topbar no-print">
           <div className="topbar-in">
             <Link href="/" aria-label="QuackPay, inicio"><DuckMark size={30} bg={false} /><Wordmark /></Link>
-            <span className="tag">Pagos con CoDi®</span>
+            <HostChip />
           </div>
         </header>
         {children}

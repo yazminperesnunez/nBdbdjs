@@ -193,6 +193,7 @@ export default function VaquitaView({ id }: { id: string }) {
         <AvatarStack names={participants.map((p) => p.name)} size={26} max={4} />
       </div>
       <h1 style={{ fontSize: '1.9rem' }}>{vaquita.title}</h1>
+      {isAdmin && <p className="pill ok" style={{ margin: '-2px 0 10px' }}><Icon name="shield" size={14} /> Tú organizas esta cuenta</p>}
 
       <ProgressCard vaquita={vaquita} items={items} participants={participants} claims={claims} isAdmin={isAdmin} />
 

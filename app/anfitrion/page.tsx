@@ -1,6 +1,7 @@
 'use client';
 
-import Icon from '@/components/Icon';
+import Icon, { Avatar } from '@/components/Icon';
+import { announceHost, type HostSummary } from '@/lib/host-client';
 import VerifyPhoneCard from '@/components/VerifyPhoneCard';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -78,6 +79,8 @@ export default function Anfitrion() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   useEffect(() => { if (host) loadVaquitas(); }, [host, loadVaquitas]);
+  // El encabezado y los banners de toda la app se enteran al instante de que entraste, saliste o cambiaste algo
+  useEffect(() => { if (host !== undefined) announceHost(host as HostSummary | null); }, [host]);
 
   async function auth() {
     setBusy(true); setError(null);
@@ -213,9 +216,22 @@ export default function Anfitrion() {
   const isRestaurant = host.kind === 'restaurant';
   return (
     <main>
-      <p className="small muted" style={{ margin: 0 }}>{isRestaurant ? 'Restaurante' : 'Anfitrión'} · ···{host.phoneLast4}</p>
-      <h1>Hola, {host.name}</h1>
-      {host.phoneVerified && <p className="small row" style={{ margin: '-4px 0 6px', gap: 6, color: 'var(--ok-ink)', fontWeight: 650 }}><Icon name="shield" size={16} /> Celular verificado con tu banco</p>}
+      <div className="card rise" style={{ display: 'flex', gap: 14, alignItems: 'center', marginTop: 4 }}>
+        <span style={{ position: 'relative', display: 'inline-flex' }}>
+          <Avatar name={host.name} size={56} />
+          <span className={`status-dot ${host.phoneVerified && host.canReceive ? 'ok' : 'warn'}`} style={{ width: 16, height: 16, boxShadow: '0 0 0 3px var(--card)' }} aria-hidden />
+        </span>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span className="steps-label" style={{ display: 'block', color: 'var(--ok-ink)' }}>● Sesión iniciada</span>
+          <span style={{ display: 'block', fontFamily: 'var(--font-title)', fontWeight: 800, fontSize: '1.35rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{host.name}</span>
+          <span className="small muted">{isRestaurant ? 'Restaurante' : 'Anfitrión'} · celular ···{host.phoneLast4}</span>
+        </span>
+        <button className="btn ghost small" onClick={logout}>Salir</button>
+      </div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        <span className={`pill ${host.phoneVerified ? 'ok' : 'warn'}`}><Icon name={host.phoneVerified ? 'shield' : 'phone'} size={14} /> {host.phoneVerified ? 'Celular verificado' : 'Celular sin verificar'}</span>
+        <span className={`pill ${host.codiStatus === 'ACTIVE' ? 'ok' : 'warn'}`}><Icon name="bank" size={14} /> {host.clabeLast4 ? `CLABE ···${host.clabeLast4} · ${host.codiStatus === 'ACTIVE' ? 'activa ante Banxico' : 'en validación'}` : host.canReceive ? 'Cuenta principal' : 'Falta tu CLABE'}</span>
+      </div>
       {!host.phoneVerified && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} />}
 
       {linkId && !linked && (
