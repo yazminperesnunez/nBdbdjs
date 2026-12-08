@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
+import HostGate from '@/components/HostGate';
 import { adminKey, post, rememberMe, seriesAdminKey, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { splitEqually } from '@/lib/split';
@@ -14,6 +15,7 @@ export default function Renta() {
   const [total, setTotal] = useState('');
   const [roomies, setRoomies] = useState<string[]>(['']);
   const [saving, setSaving] = useState(false);
+  const [nudge, setNudge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recurring, setRecurring] = useState(true);
   const [day, setDay] = useState(1);
@@ -40,11 +42,15 @@ export default function Renta() {
     }
   }
 
+  // Qué falta (en vez de un botón gris sin explicación)
+  const rentMissing = totalCents <= 0 ? 'Escribe cuánto es la renta.' : !name.trim() ? 'Escribe tu nombre.' : names.length === 0 ? 'Agrega al menos a un roomie.' : null;
+
   return (
     <main>
       <h1>Cobrar la renta</h1>
       <p className="muted">Cada roomie paga su parte con CoDi y te llega directo a tu cuenta.</p>
       <HostBanner />
+      <HostGate back="/renta">
 
       <div className="card stack">
         <div>
@@ -109,10 +115,12 @@ export default function Renta() {
       {error && <p className="error">{error}</p>}
 
       <div className="sticky-bottom">
-        <button className="btn" disabled={saving || totalCents <= 0 || names.length === 0 || !name.trim()} onClick={create}>
+        <button className="btn" disabled={saving} onClick={() => (rentMissing ? setNudge(true) : create())}>
           {saving ? 'Creando…' : 'Crear cobro y compartir'}
         </button>
+        {rentMissing && <p className={`small center ${nudge ? 'error' : 'muted'}`} role={nudge ? 'alert' : undefined} style={{ margin: '6px auto 0' }}>{rentMissing}</p>}
       </div>
+      </HostGate>
     </main>
   );
 }

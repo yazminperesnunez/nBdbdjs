@@ -7,6 +7,7 @@ import HelpTip from '@/components/HelpTip';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import HostBanner from '@/components/HostBanner';
+import HostGate from '@/components/HostGate';
 import { adminKey, post, rememberMe, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { readReceiptPhotos } from '@/lib/ocr';
@@ -130,6 +131,7 @@ export default function NuevaCuenta() {
       <div className="steps" aria-hidden><div className="on" /><div className={step >= 2 ? 'on' : ''} /><div /></div>
       <h1>{restaurant ? 'Abrir cuenta de una mesa' : step === 1 ? 'Tómale foto al ticket' : 'Revisa el ticket'}</h1>
       <HostBanner />
+      <HostGate back="/nueva">
 
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(e) => onPhotos(e.target.files, appendMode.current)} />
@@ -257,6 +259,8 @@ export default function NuevaCuenta() {
       )}
 
       {error && <p className="error">{error}</p>}
+
+      </HostGate>
 
       {rows.length > 0 && (
         <div className="sticky-bottom">

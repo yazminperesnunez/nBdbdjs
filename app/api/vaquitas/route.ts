@@ -26,11 +26,15 @@ interface CreateBody {
   };
 }
 
-const clean = (s: unknown, max = 60) => (typeof s === 'string' ? s.trim().slice(0, max) : '');
+// Sin caracteres de control ni < > (nada que parezca HTML en nombres, títulos o platillos)
+const clean = (s: unknown, max = 60) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 export const POST = handle(async (req: Request) => {
   const body = await readJson<CreateBody>(req);
-  const host = await currentHost(req); // si hay anfitrión con sesión, la vaquita cobra a su CLABE
+  const host = await currentHost(req); // la vaquita cobra a la CLABE del anfitrión con sesión
+  // Sin cuenta para recibir, los demás marcarían todo y al final no podrían pagar: se pide desde el principio.
+  if (!host) throw new HttpError(401, 'Para cobrar necesitas tu cuenta (es gratis y tarda un minuto). Así el dinero te llega a ti.');
+  if (!host.bank_account_id && !host.is_owner) throw new HttpError(400, 'Antes de cobrar guarda tu CLABE en tu cuenta: ahí te llega el dinero.');
   if (body.kind !== 'cuenta' && body.kind !== 'renta') throw new HttpError(400, 'Tipo de vaquita inválido.');
   // Límites: CoDi acepta hasta $1,000,000 por cobro; nada de montos absurdos ni listas gigantes.
   if ((body.items ?? []).length > 100) throw new HttpError(400, 'Máximo 100 platillos por cuenta.');

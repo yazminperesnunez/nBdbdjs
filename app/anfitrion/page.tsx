@@ -49,6 +49,7 @@ export default function Anfitrion() {
   const [events, setEvents] = useState<HostEvent[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [email, setEmail] = useState('');
+  const [back, setBack] = useState<string | null>(null);
 
   const loadVaquitas = useCallback(() => {
     fetch('/api/host/vaquitas').then((r) => (r.ok ? r.json() : { vaquitas: [] })).then((j) => setVaquitas(j.vaquitas ?? [])).catch(() => {});
@@ -57,6 +58,8 @@ export default function Anfitrion() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     setLinkId(q.get('vincular'));
+    const v = q.get('volver');
+    if (v === '/nueva' || v === '/renta') setBack(v); // solo rutas propias (nada de redirecciones a otros sitios)
     if (q.get('tipo') === 'restaurante') setKind('restaurant');
     fetch('/api/host/me').then((r) => r.json()).then((j) => { setHost(j.host ?? null); setEvents(j.events ?? []); }).catch(() => setHost(null));
   }, []);
@@ -233,6 +236,11 @@ export default function Anfitrion() {
         <span className={`pill ${host.phoneVerified ? 'ok' : 'warn'}`}><Icon name={host.phoneVerified ? 'shield' : 'phone'} size={14} /> {host.phoneVerified ? 'Celular verificado' : 'Celular sin verificar'}</span>
         <span className={`pill ${host.codiStatus === 'ACTIVE' ? 'ok' : 'warn'}`}><Icon name="bank" size={14} /> {host.clabeLast4 ? `CLABE ···${host.clabeLast4} · ${host.codiStatus === 'ACTIVE' ? 'activa ante Banxico' : 'en validación'}` : host.canReceive ? 'Cuenta principal' : 'Falta tu CLABE'}</span>
       </div>
+      {back && host.canReceive && (
+        <Link href={back} className="btn rise" style={{ marginBottom: 12 }}>
+          {back === '/renta' ? 'Listo: seguir con el cobro de la renta' : 'Listo: seguir con la cuenta'} <Icon name="arrow" />
+        </Link>
+      )}
       {!host.phoneVerified && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} />}
 
       {linkId && !linked && (

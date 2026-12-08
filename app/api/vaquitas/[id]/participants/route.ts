@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { name } = await readJson<{ name?: string }>(req);
-  const clean = (name ?? '').trim().slice(0, 40);
+  const clean = (name ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!clean) throw new HttpError(400, 'Escribe tu nombre.');
   assertSafeText(clean, 'Tu nombre');
   await enforce([{ key: `join:ip:${clientIpHash(req)}`, max: 30, windowSec: HOUR }]);

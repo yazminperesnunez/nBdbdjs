@@ -8,6 +8,8 @@ import Icon, { Avatar } from './Icon';
 export default function HostBanner() {
   const host = useHost();
   if (host === undefined) return <div className="skeleton" style={{ height: 52, borderRadius: 16, margin: '6px 0 14px' }} />;
+  // Sin cuenta o sin CLABE, HostGate ya explica qué hacer: aquí no repetimos el aviso.
+  if (!host || !host.canReceive) return null;
   if (!host) {
     return (
       <div className="host-strip guest">
