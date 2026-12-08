@@ -106,7 +106,7 @@ const SECTIONS: Section[] = [
         </div>
         <p className="section-title" style={{ margin: '18px 0 8px' }}>Desde tu cuenta también puedes</p>
         <ul className="manual-checks">
-          <li>Ver y administrar <b>Mis vaquitas</b> desde cualquier celular.</li>
+          <li>Ver y administrar <b>Mis cobros</b> desde cualquier celular.</li>
           <li>Crear una nueva cuenta, una nueva renta o abrir una mesa.</li>
           <li>Poner un <b>correo para avisos</b>: verificación, activación y cambios de CLABE.</li>
           <li><b>Cambiar tu CLABE</b>: se aplica en 24 horas. ¿No fuiste tú? Toca <b>No fui yo: cancelar el cambio</b>.</li>
