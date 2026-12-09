@@ -55,8 +55,16 @@ export async function applyTransaction(tx: Transaction): Promise<boolean> {
   }
 
   await recordPayment(payment);
+  if (meta.coveredBy) await markCoveredBy(participantId, meta.coveredBy, billId);
   await completeRestaurantIfCovered(billId);
   return true;
+}
+
+/** "Yo pago lo de Manuel": deja escrito quién pagó por esta persona (se ve en la lista y en el comprobante). */
+export async function markCoveredBy(participantId: string, payerId: string, billId: string) {
+  const { data: payer } = await db().from('participants').select('name, bill_id').eq('id', payerId).maybeSingle();
+  if (!payer || payer.bill_id !== billId) return;
+  await db().from('participants').update({ covered_by_name: payer.name }).eq('id', participantId);
 }
 
 /** Respaldo del webhook: consulta a pey el último cobro de un participante. */

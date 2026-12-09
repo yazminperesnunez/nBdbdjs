@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const PARTICIPANT_COLS = 'id, bill_id, name, is_organizer, amount_cents, status, paid_at, locked_at, created_at, paid_cents, secret_hash';
+const PARTICIPANT_COLS = 'id, bill_id, name, is_organizer, amount_cents, status, paid_at, locked_at, created_at, paid_cents, covered_by_name, settled_cash_at, secret_hash';
 
 /**
  * Estado de UNA bill (quien tiene la liga). Reemplaza la lectura pública de Supabase:

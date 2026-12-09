@@ -14,9 +14,11 @@ interface PayResponse { demo?: boolean; method: 'pn' | 'qr'; qrImage?: string | 
 
 const PHONE_KEY = 'quackpay:phone';
 
-export default function PayPanel({ billId, participant, monthlyDay }: {
+export default function PayPanel({ billId, participant, monthlyDay, forTarget, onCancel }: {
   billId: string; participant: Participant;
   monthlyDay?: number | null; // renta que se cobra sola: ofrece "cóbrame automático cada mes"
+  forTarget?: Participant;    // "Yo pago lo de Manuel": participant paga la parte de forTarget
+  onCancel?: () => void;
 }) {
   const [phone, setPhone] = useState('');
   const [step, setStep] = useState<Step>('idle');
@@ -26,7 +28,8 @@ export default function PayPanel({ billId, participant, monthlyDay }: {
   const [checked, setChecked] = useState(false);
   const [autoMonthly, setAutoMonthly] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
-  const dueCents = (participant.amount_cents ?? 0) - (participant.paid_cents ?? 0);
+  const owed = forTarget ?? participant;
+  const dueCents = (owed.amount_cents ?? 0) - (owed.paid_cents ?? 0);
   const amount = formatCents(dueCents);
   const [whole, cents] = amount.split('.');
 
@@ -36,8 +39,9 @@ export default function PayPanel({ billId, participant, monthlyDay }: {
     setBusy(true); setError(null); setChecked(false);
     try {
       if (method === 'pn') store.set(PHONE_KEY, phone);
-      const r = await post<PayResponse & { autoMonthly?: boolean }>(`/api/bills/${billId}/pay`, {
-        participantId: participant.id, method, phone, autoMonthly: Boolean(monthlyDay && autoMonthly),
+      const url = forTarget ? `/api/bills/${billId}/participants/${forTarget.id}/cover` : `/api/bills/${billId}/pay`;
+      const r = await post<PayResponse & { autoMonthly?: boolean }>(url, {
+        participantId: participant.id, method, phone, autoMonthly: Boolean(!forTarget && monthlyDay && autoMonthly),
       }, creds(billId));
       if (r.autoMonthly) setAutoSaved(true);
       if (r.demo) { setStep('demo'); return; }
@@ -60,14 +64,14 @@ export default function PayPanel({ billId, participant, monthlyDay }: {
   async function check() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ paid: boolean }>(`/api/bills/${billId}/check`, { participantId: participant.id }, creds(billId));
+      const r = await post<{ paid: boolean }>(`/api/bills/${billId}/check`, { participantId: participant.id, forId: forTarget?.id }, creds(billId));
       setChecked(!r.paid);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
   async function simulate() {
     setBusy(true); setError(null);
-    try { await post(`/api/bills/${billId}/demo-pay`, { participantId: participant.id }, creds(billId)); }
+    try { await post(`/api/bills/${billId}/demo-pay`, { participantId: participant.id, forId: forTarget?.id }, creds(billId)); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -75,12 +79,12 @@ export default function PayPanel({ billId, participant, monthlyDay }: {
     <div className="card stack rise" style={{ paddingTop: 20 }}>
       {(step === 'sent' || step === 'qr') && <Duck3D mood="waiting" size={130} />}
       <div className="amount-hero">
-        <div className="k">{step === 'idle' || step === 'nocodi' ? 'Tu parte' : 'Pagando'}</div>
+        <div className="k">{forTarget ? `Pagas la parte de ${forTarget.name}` : step === 'idle' || step === 'nocodi' ? 'Tu parte' : 'Pagando'}</div>
         <div className="v">{whole}{cents ? <small>.{cents}</small> : null}</div>
       </div>
-      {(participant.paid_cents ?? 0) > 0 && (
+      {(owed.paid_cents ?? 0) > 0 && (
         <p className="notice small" style={{ margin: 0 }}>
-          Pago incompleto: llegaron {formatCents(participant.paid_cents ?? 0)} de {formatCents(participant.amount_cents ?? 0)}. Falta pagar {amount}.
+          Pago incompleto: llegaron {formatCents(owed.paid_cents ?? 0)} de {formatCents(owed.amount_cents ?? 0)}. Falta pagar {amount}.
         </p>
       )}
 
@@ -94,7 +98,12 @@ export default function PayPanel({ billId, participant, monthlyDay }: {
                 value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
             </div>
           </div>
-          {monthlyDay ? (
+          {forTarget && (
+            <p className="small muted center" style={{ margin: 0 }}>
+              El cobro te llega a ti y la parte de {forTarget.name} queda pagada. A {forTarget.name} ya no se le cobra.
+            </p>
+          )}
+          {monthlyDay && !forTarget ? (
             <label className="row small" style={{ gap: 10, margin: 0, fontWeight: 500, alignItems: 'flex-start' }}>
               <input type="checkbox" checked={autoMonthly} onChange={(e) => setAutoMonthly(e.target.checked)} style={{ width: 22, minHeight: 22, marginTop: 2 }} />
               <span>Cóbrame automático el día {monthlyDay} de cada mes a este número. Solo me llega el cobro CoDi y yo lo apruebo; lo puedo apagar cuando quiera.</span>
@@ -104,6 +113,7 @@ export default function PayPanel({ billId, participant, monthlyDay }: {
             {busy ? 'Enviando a tu banco…' : <>Pagar {amount} con CoDi <Icon name="arrow" /></>}
           </button>
           <button className="btn ghost" disabled={busy} onClick={() => pay('qr')} style={{ margin: '0 auto' }}><Icon name="qr" size={18} /> Prefiero un QR CoDi</button>
+          {onCancel && <button className="btn ghost" disabled={busy} onClick={onCancel} style={{ margin: '0 auto' }}>Mejor no</button>}
           <div className="trust-row"><Icon name="shield" size={15} /> Te llega un aviso a tu app del banco. Solo lo apruebas.</div>
           <HelpTip q="¿Qué es CoDi y es seguro?">
             CoDi es la forma de pagar del Banco de México. Funciona con la app de tu banco (BBVA, Banorte, Santander y casi todos).

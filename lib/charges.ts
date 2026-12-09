@@ -16,6 +16,7 @@ export interface ChargeRequest {
   method: 'pn' | 'qr';
   phone?: string;            // requerido para pn (10 dígitos)
   expirationSec?: number;    // por defecto PEY_CHARGE_EXPIRATION
+  coveredBy?: string;        // otra persona de la mesa paga esta parte ("Yo pago lo de Manuel")
 }
 
 export interface ChargeResult {
@@ -43,7 +44,7 @@ export async function createCodiCharge(req: ChargeRequest): Promise<ChargeResult
   // Modo demo: no llama a pey; el botón "Simular pago" confirma.
   if (env.demoMode) {
     const { data: charge, error } = await db().from('charges').insert({
-      participant_id: req.participantId, bill_id: req.billId, kind: 'demo', amount_cents: req.amountCents, num_ref: ref,
+      participant_id: req.participantId, bill_id: req.billId, kind: 'demo', amount_cents: req.amountCents, num_ref: ref, covered_by: req.coveredBy ?? null,
       phone_last4: req.method === 'pn' ? phone.slice(-4) : null,
     }).select().single();
     if (error) throw error;
@@ -58,12 +59,13 @@ export async function createCodiCharge(req: ChargeRequest): Promise<ChargeResult
 
   const { data: charge, error } = await db().from('charges').insert({
     participant_id: req.participantId, bill_id: req.billId, kind: req.method, amount_cents: req.amountCents, num_ref: ref,
-    phone_last4: req.method === 'pn' ? phone.slice(-4) : null,
+    phone_last4: req.method === 'pn' ? phone.slice(-4) : null, covered_by: req.coveredBy ?? null,
     expires_at: new Date(Date.now() + expiration * 1000).toISOString(),
   }).select().single();
   if (error) throw error;
 
-  const metadata = { participantId: req.participantId, billId: req.billId, chargeId: charge.id };
+  const metadata: Record<string, string> = { participantId: req.participantId, billId: req.billId, chargeId: charge.id };
+  if (req.coveredBy) metadata.coveredBy = req.coveredBy;
   const amount = req.amountCents / 100;
 
   try {

@@ -390,3 +390,6 @@ input, select, textarea { font-size: 1.05rem; min-height: 48px; }
 .manual-status .s-ok b { color: var(--ok-ink); }
 .manual-status .s-bad { background: #FDE8EC; color: #1E293B; }
 .manual-status .s-bad b { color: #B4123A; }
+
+/* Botones chicos dentro de la lista de personas ("Yo pago lo de…", "Lo cobré en efectivo") */
+.btn.small-btn { width: auto; min-height: 44px; padding: 8px 14px; font-size: .92rem; border-radius: 12px; }

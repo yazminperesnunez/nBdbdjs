@@ -34,6 +34,10 @@ export default function BillView({ id }: { id: string }) {
   const prevMyStatus = useRef<string | null>(null);
   const [justPaid, setJustPaid] = useState(false);
   const [monthlyDay, setMonthlyDay] = useState<number | null>(null);
+  const [coverId, setCoverId] = useState<string | null>(null);   // "Yo pago lo de…"
+  const [cashAsk, setCashAsk] = useState<string | null>(null);   // "Lo cobré en efectivo": confirmación en dos toques
+  const [cashBusy, setCashBusy] = useState(false);
+  const [cashError, setCashError] = useState<string | null>(null);
 
   const claiming = useRef(false);
 
@@ -177,6 +181,20 @@ export default function BillView({ id }: { id: string }) {
   const { bill, items, participants, claims } = data;
   const mine = participants.find((p) => p.id === me) ?? null;
   const isAdmin = Boolean(admin);
+  const dueOf = (p: Participant) => (p.amount_cents ?? 0) - (p.paid_cents ?? 0);
+  // Solo partes ya fijas: cuenta cerrada, o restaurante con la parte congelada.
+  const canSettle = (p: Participant) => bill.status !== 'complete' && !p.is_organizer && p.status !== 'paid' && dueOf(p) > 0
+    && (bill.status === 'collecting' || (bill.status === 'selecting' && Boolean(p.locked_at)));
+  const coverTarget = coverId ? participants.find((p) => p.id === coverId && canSettle(p)) ?? null : null;
+
+  async function settleCash(p: Participant) {
+    setCashBusy(true); setCashError(null);
+    try {
+      await post(`/api/bills/${id}/participants/${p.id}/cash`, {}, creds(id));
+      setCashAsk(null);
+      await load();
+    } catch (e) { setCashError((e as Error).message); } finally { setCashBusy(false); }
+  }
 
   return (
     <main>
@@ -246,6 +264,38 @@ export default function BillView({ id }: { id: string }) {
                   <span className={`badge ${p.status}`}>{p.status === 'paid' ? '✓ pagó' : p.status === 'charging' ? 'pagando…' : 'pendiente'}</span>
                 )}
               </span>
+              {p.status === 'paid' && (p.covered_by_name || p.settled_cash_at) && (
+                <div className="small muted" style={{ width: '100%', textAlign: 'right' }}>
+                  {p.settled_cash_at ? '💵 Se cobró en efectivo' : `💛 Lo pagó ${p.covered_by_name}`}
+                </div>
+              )}
+              {canSettle(p) && (mine && mine.id !== p.id || isAdmin) && coverId !== p.id && (
+                <div className="row" style={{ width: '100%', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                  {mine && mine.id !== p.id && (
+                    <button className="btn secondary small-btn" onClick={() => { setCoverId(p.id); setCashAsk(null); }}>
+                      💛 Yo pago lo de {p.name} ({formatCents(dueOf(p))})
+                    </button>
+                  )}
+                  {isAdmin && cashAsk !== p.id && (
+                    <button className="btn ghost small-btn" onClick={() => { setCashAsk(p.id); setCashError(null); }}>💵 Lo cobré en efectivo</button>
+                  )}
+                </div>
+              )}
+              {isAdmin && cashAsk === p.id && canSettle(p) && (
+                <div className="notice small" style={{ width: '100%', marginTop: 6 }}>
+                  <p style={{ margin: '0 0 8px' }}>¿Ya recibiste {formatCents(dueOf(p))} de {p.name} en efectivo? Su parte quedará pagada y no se le cobrará por CoDi.</p>
+                  <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                    <button className="btn ghost small-btn" disabled={cashBusy} onClick={() => setCashAsk(null)}>No</button>
+                    <button className="btn small-btn" disabled={cashBusy} onClick={() => settleCash(p)}>{cashBusy ? 'Guardando…' : 'Sí, ya lo cobré'}</button>
+                  </div>
+                  {cashError && <p className="error" style={{ margin: '8px 0 0' }}>{cashError}</p>}
+                </div>
+              )}
+              {coverTarget && coverTarget.id === p.id && mine && (
+                <div style={{ width: '100%', marginTop: 8 }}>
+                  <PayPanel billId={id} participant={mine} forTarget={coverTarget} onCancel={() => setCoverId(null)} />
+                </div>
+              )}
               {isAdmin && bill.status === 'collecting' && !p.is_organizer && p.status !== 'paid' && (p.amount_cents ?? 0) > 0 && (
                 <div style={{ width: '100%', textAlign: 'right' }}>
                   <a className="small" target="_blank" rel="noreferrer"
