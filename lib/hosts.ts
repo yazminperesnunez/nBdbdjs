@@ -9,6 +9,7 @@ import { shortId } from './ids';
 import {
   DUMMY_PIN_HASH, LOCK_MINUTES, MAX_FAILED_LOGINS, SESSION_DAYS, clearSessionCookie, hashPin, hashToken, isValidPhone, isValidPin,
   newSessionToken, readCookie, sessionCookie, verifyPin,
+  DISABLED_PIN, hashPassword, isValidUsername, normalizeUsername, passwordProblem, verifyPassword,
 } from './host-auth';
 import { DAY, HOUR, MIN, clientIpHash, enforce } from './rate-limit';
 import { assertSafeText } from './abuse';
@@ -40,6 +41,8 @@ export interface Host {
   phone_verified_at: string | null;
   email: string | null;
   codi_notified_at: string | null;
+  username: string | null;
+  password_hash: string | null;
 }
 
 export interface PublicHost {
@@ -56,6 +59,8 @@ export interface PublicHost {
   pendingClabe: { last4: string | null; appliesAt: string } | null; // cambio de CLABE en espera de 24 h
   phoneVerified: boolean;    // aprobó el cobro CoDi de $0.01 a su número
   email: string | null;      // correo de avisos (solo lo ve el propio anfitrión)
+  username: string | null;   // restaurantes: entran con usuario y contraseña
+  usesPassword: boolean;     // true: las confirmaciones piden contraseña (no PIN)
 }
 
 const secure = () => env.appUrl.startsWith('https://');
@@ -70,6 +75,8 @@ export function toPublic(h: Host): PublicHost {
       : null,
     phoneVerified: Boolean(h.phone_verified_at),
     email: h.email ?? null,
+    username: h.username ?? null,
+    usesPassword: Boolean(h.password_hash),
   };
 }
 
@@ -122,7 +129,7 @@ export function slugify(name: string, suffix: string): string {
 /** RFC: 12 caracteres = persona moral, 13 = persona física. */
 export const isValidRfc = (rfc: string) => /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfc);
 
-export async function registerHost(req: Request, input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string; email?: string }): Promise<{ host: Host; cookie: string }> {
+export async function registerHost(req: Request, input: { name: string; phone: string; pin: string; kind?: 'person' | 'restaurant'; taxId?: string; email?: string; username?: string; password?: string }): Promise<{ host: Host; cookie: string }> {
   // Límite por IP: nadie llena la base de cuentas falsas.
   const ip = clientIpHash(req);
   await enforce([{ key: `register:ip:${ip}`, max: 5, windowSec: HOUR }, { key: `register:ip-day:${ip}`, max: 15, windowSec: DAY }]);
@@ -135,18 +142,32 @@ export async function registerHost(req: Request, input: { name: string; phone: s
   if (!name) throw new HttpError(400, 'Escribe tu nombre.');
   assertSafeText(name, kind === 'restaurant' ? 'El nombre del restaurante' : 'Tu nombre');
   if (!isValidPhone(phone)) throw new HttpError(400, 'Escribe tu celular a 10 dígitos.');
-  if (!isValidPin(input.pin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar (nada de 123456 o 111111).');
+  // Restaurante: usuario + contraseña fuerte. Persona: PIN de 6 dígitos.
+  const username = kind === 'restaurant' ? normalizeUsername(input.username ?? '') : '';
+  let secretHash: { pin_hash: string; password_hash: string | null; username: string | null };
+  if (kind === 'restaurant') {
+    if (!isValidUsername(username)) throw new HttpError(400, 'El usuario debe tener de 4 a 30 letras o números (puede llevar . _ -), sin espacios.');
+    const problem = passwordProblem(input.password ?? '', username, name);
+    if (problem) throw new HttpError(400, problem);
+    secretHash = { pin_hash: DISABLED_PIN, password_hash: hashPassword(input.password ?? ''), username };
+  } else {
+    if (!isValidPin(input.pin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar (nada de 123456 o 111111).');
+    secretHash = { pin_hash: hashPin(input.pin), password_hash: null, username: null };
+  }
   const email = (input.email ?? '').trim().toLowerCase();
   if (email && !isValidEmail(email)) throw new HttpError(400, 'Ese correo no parece válido.');
 
   const { data, error } = await db().from('hosts').insert({
-    name, phone, pin_hash: hashPin(input.pin), kind, tax_id: taxId || null, email: email || null,
+    name, phone, ...secretHash, kind, tax_id: taxId || null, email: email || null,
     slug: kind === 'restaurant' ? slugify(name, shortId(4)) : null,
     tables_count: kind === 'restaurant' ? 10 : 0,
   }).select('*').single();
   if (error) {
     // Mensaje genérico: no confirmamos si un celular ya está registrado.
-    if (String(error.code) === '23505') throw new HttpError(400, 'No pudimos crear la cuenta con esos datos. Si ya tienes una, entra con tu PIN.');
+    if (String(error.code) === '23505') {
+      if (String(error.message ?? '').includes('username')) throw new HttpError(400, 'Ese usuario ya está ocupado. Elige otro.');
+      throw new HttpError(400, 'No pudimos crear la cuenta con esos datos. Si ya tienes una, entra con tus datos.');
+    }
     throw error;
   }
   return { host: data as Host, cookie: await startSession(data.id) };
@@ -179,20 +200,83 @@ export async function loginHost(req: Request, input: { phone: string; pin: strin
   return { host: await applyPendingClabe(host), cookie: await startSession(host.id) };
 }
 
+const WRONG_USER_LOGIN = 'Usuario o contraseña incorrectos.';
+
+/** Restaurantes: entrar con usuario y contraseña. Mismos frenos que el PIN (por IP, por usuario y bloqueo de la cuenta). */
+export async function loginHostWithPassword(req: Request, input: { username: string; password: string }): Promise<{ host: Host; cookie: string }> {
+  const username = normalizeUsername(input.username ?? '').slice(0, 30);
+  const ip = clientIpHash(req);
+  await enforce([
+    { key: `login:ip:${ip}`, max: 20, windowSec: 15 * MIN },
+    { key: `login:user:${username}`, max: MAX_FAILED_LOGINS + 3, windowSec: LOCK_MINUTES * MIN },
+  ], `Demasiados intentos. Espera ${LOCK_MINUTES} minutos e intenta de nuevo.`);
+
+  const { data } = isValidUsername(username)
+    ? await db().from('hosts').select('*').eq('username', username).maybeSingle()
+    : { data: null };
+  const host = data as Host | null;
+  // Siempre se calcula el scrypt (aunque el usuario no exista) para no revelar cuentas por el tiempo de respuesta.
+  const ok = verifyPassword(String(input.password ?? '').slice(0, 128), host?.password_hash);
+  if (!host || !host.password_hash) throw new HttpError(401, WRONG_USER_LOGIN);
+  if (host.locked_until && new Date(host.locked_until) > new Date()) {
+    throw new HttpError(429, `Demasiados intentos. Espera ${LOCK_MINUTES} minutos e intenta de nuevo.`);
+  }
+  if (!ok) {
+    await db().rpc('register_failed_login', { p_host: host.id, p_max: MAX_FAILED_LOGINS, p_lock_minutes: LOCK_MINUTES });
+    throw new HttpError(401, WRONG_USER_LOGIN);
+  }
+  await db().from('hosts').update({ failed_logins: 0, locked_until: null }).eq('id', host.id);
+  return { host: await applyPendingClabe(host), cookie: await startSession(host.id) };
+}
+
+/**
+ * Restaurante que entraba con celular + PIN: crea su usuario y contraseña (pide el PIN actual).
+ * Desde ese momento el PIN deja de servir y se cierran las demás sesiones.
+ */
+export async function setHostCredentials(req: Request, host: Host, input: { username: string; password: string; pin: string }): Promise<Host> {
+  if (host.kind !== 'restaurant') throw new HttpError(400, 'El usuario y contraseña son para restaurantes.');
+  await confirmPin(req, host, input.pin);
+  const username = normalizeUsername(input.username ?? '');
+  if (!isValidUsername(username)) throw new HttpError(400, 'El usuario debe tener de 4 a 30 letras o números (puede llevar . _ -), sin espacios.');
+  const problem = passwordProblem(input.password ?? '', username, host.name);
+  if (problem) throw new HttpError(400, problem);
+  const { data, error } = await db().from('hosts')
+    .update({ username, password_hash: hashPassword(input.password), pin_hash: DISABLED_PIN }).eq('id', host.id).select('*').single();
+  if (error) {
+    if (String(error.code) === '23505') throw new HttpError(400, 'Ese usuario ya está ocupado. Elige otro.');
+    throw error;
+  }
+  await closeSessions(host.id, req);
+  await logEvent(host.id, 'credentials_set', username);
+  const t = emailTemplates.pinChanged(host.name);
+  await sendEmail(host.email, t.subject, t.title, t.body, { label: 'Abrir mi cuenta', url: `${env.appUrl}/anfitrion` });
+  return data as Host;
+}
+
 /** Pide el PIN otra vez antes de una acción sensible (cambiar CLABE o PIN). Con límite propio. */
 async function confirmPin(req: Request, host: Host, pin: unknown) {
   await enforce([{ key: `confirm-pin:${host.id}`, max: 5, windowSec: LOCK_MINUTES * MIN }, { key: `confirm-pin:ip:${clientIpHash(req)}`, max: 15, windowSec: LOCK_MINUTES * MIN }],
     `Demasiados intentos. Espera ${LOCK_MINUTES} minutos e intenta de nuevo.`);
-  if (!verifyPin(String(pin ?? ''), host.pin_hash)) {
+  // Restaurantes con contraseña: se confirma con la contraseña; los demás, con su PIN.
+  const ok = host.password_hash ? verifyPassword(String(pin ?? '').slice(0, 128), host.password_hash) : verifyPin(String(pin ?? ''), host.pin_hash);
+  if (!ok) {
     await db().rpc('register_failed_login', { p_host: host.id, p_max: MAX_FAILED_LOGINS, p_lock_minutes: LOCK_MINUTES });
-    throw new HttpError(401, 'PIN incorrecto.');
+    throw new HttpError(401, host.password_hash ? 'Contraseña incorrecta.' : 'PIN incorrecto.');
   }
 }
 
 export async function changePin(req: Request, host: Host, input: { currentPin: string; newPin: string }) {
   await confirmPin(req, host, input.currentPin);
-  if (!isValidPin(input.newPin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar.');
-  const { error } = await db().from('hosts').update({ pin_hash: hashPin(input.newPin) }).eq('id', host.id);
+  let update: Record<string, string>;
+  if (host.password_hash) {
+    const problem = passwordProblem(input.newPin ?? '', host.username ?? '', host.name);
+    if (problem) throw new HttpError(400, problem);
+    update = { password_hash: hashPassword(input.newPin) };
+  } else {
+    if (!isValidPin(input.newPin)) throw new HttpError(400, 'Elige un PIN de 6 dígitos que no sea fácil de adivinar.');
+    update = { pin_hash: hashPin(input.newPin) };
+  }
+  const { error } = await db().from('hosts').update(update).eq('id', host.id);
   if (error) throw error;
   await closeSessions(host.id, req); // cierra los demás celulares
   await logEvent(host.id, 'pin_changed');

@@ -12,7 +12,7 @@ import { isPhoneNotCodi } from '../lib/pey-errors.ts';
 import { newlyPaid } from '../lib/notify.ts';
 import { buildComprobante, comprobanteText } from '../lib/comprobante.ts';
 import { isDue, mxDate, monthLabel, nextChargeLabel, nextPeriod, periodOf } from '../lib/rent-dates.ts';
-import { hashPin, verifyPin, isValidPin, isValidPhone, readCookie, sessionCookie, hashToken, newSessionToken, HOST_COOKIE } from '../lib/host-auth.ts';
+import { hashPin, verifyPin, isValidPin, isValidPhone, readCookie, sessionCookie, hashToken, newSessionToken, HOST_COOKIE, hashPassword, verifyPassword, passwordProblem, isValidUsername, DISABLED_PIN } from '../lib/host-auth.ts';
 
 test('pey: teléfono sin CoDi se detecta por tipo + mensaje', () => {
   assert.equal(isPhoneNotCodi({ type: 'CREATE_CODI_PN_ERROR', message: 'El teléfono no está registrado en Banxico.' }), true);
@@ -518,4 +518,24 @@ SUBT0TAL  190.00
 T0TAL     190.00`);
   assert.deepEqual(r.items, [{ name: 'Orden Tacos Pastor', quantity: 2, lineTotalCents: 19000 }]);
   assert.equal(r.totalCents, 19000);
+});
+
+test('restaurantes: contraseña fuerte con scrypt y usuario válido', () => {
+  const h = hashPassword('Cocina2026Mesa');
+  assert.match(h, /^scrypt2\$32768\$/);
+  assert.notEqual(hashPassword('Cocina2026Mesa'), h); // sal distinta cada vez
+  assert.equal(verifyPassword('Cocina2026Mesa', h), true);
+  assert.equal(verifyPassword('cocina2026mesa', h), false);
+  assert.equal(verifyPassword('Cocina2026Mesa', null), false); // usuario inexistente: compara contra el hash ficticio
+  assert.equal(verifyPin('123457', DISABLED_PIN), false);     // el PIN deshabilitado nunca coincide
+  assert.ok(passwordProblem('corta1'));
+  assert.ok(passwordProblem('soloLetrasLargas'));
+  assert.ok(passwordProblem('password12345'));
+  assert.ok(passwordProblem('nousars2026x', 'nousars'));
+  assert.ok(passwordProblem('Tacos El Guero 99', 'x', 'Tacos El Güero'.normalize('NFD').replace(/[̀-ͯ]/g, '')));
+  assert.equal(passwordProblem('Cocina2026Mesa', 'nousars.group', 'NOUSARS GROUP'), null);
+  assert.equal(isValidUsername('nousars.group'), true);
+  assert.equal(isValidUsername('ab'), false);
+  assert.equal(isValidUsername('con espacio'), false);
+  assert.equal(isValidUsername('.empieza'), false);
 });

@@ -518,3 +518,8 @@ end;
 $$;
 revoke execute on function settle_outside from public, anon, authenticated;
 drop function if exists settle_cash(uuid);
+
+-- ───────────── Restaurantes: usuario y contraseña (2026-12-09) ─────────────
+alter table hosts add column if not exists username text;
+alter table hosts add column if not exists password_hash text;
+create unique index if not exists hosts_username_key on hosts (lower(username)) where username is not null;

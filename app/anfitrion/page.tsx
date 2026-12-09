@@ -15,7 +15,7 @@ interface Host {
   id: string; name: string; phoneLast4: string; clabeLast4: string | null; accountHolder: string | null;
   pendingClabe?: { last4: string | null; appliesAt: string } | null;
   codiStatus: string | null; canReceive: boolean; kind: 'person' | 'restaurant'; slug: string | null; tablesCount: number;
-  phoneVerified?: boolean; email?: string | null;
+  phoneVerified?: boolean; email?: string | null; username?: string | null; usesPassword?: boolean;
 }
 interface MyBill { id: string; title: string; kind: string; mode?: string; table_label?: string | null; status: string; total_cents: number; created_at: string; adminToken: string }
 
@@ -37,6 +37,11 @@ export default function Anfitrion() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [credPin, setCredPin] = useState('');
   const [clabe, setClabe] = useState('');
   const [holder, setHolder] = useState('');
   const [bills, setBills] = useState<MyBill[]>([]);
@@ -89,8 +94,12 @@ export default function Anfitrion() {
   async function auth() {
     setBusy(true); setError(null);
     try {
-      const r = await post<{ host: Host }>(mode === 'register' ? '/api/host/register' : '/api/host/login', { name, phone, pin, kind, taxId: taxId || undefined, email: email.trim() || undefined });
-      setHost(r.host); setPin('');
+      const restaurantAuth = kind === 'restaurant';
+      const body = mode === 'login'
+        ? (restaurantAuth ? { username, password } : { phone, pin })
+        : { name, phone, pin, kind, taxId: taxId || undefined, email: email.trim() || undefined, ...(restaurantAuth ? { username, password } : {}) };
+      const r = await post<{ host: Host }>(mode === 'register' ? '/api/host/register' : '/api/host/login', body);
+      setHost(r.host); setPin(''); setPassword(''); setPassword2('');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -127,7 +136,16 @@ export default function Anfitrion() {
       const r = await fetch('/api/host/clabe', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: confirmPin }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? 'No se pudo cancelar.');
-      setHost(j.host); setConfirmPin(''); setNotice('Cancelado: tu CLABE no cambia. Si no fuiste tú, cambia tu PIN ahora.');
+      setHost(j.host); setConfirmPin(''); setNotice('Cancelado: tu CLABE no cambia. Si no fuiste tú, cambia tu PIN o contraseña ahora.');
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  async function saveCredentials() {
+    setBusy(true); setError(null);
+    try {
+      const r = await post<{ host: Host }>('/api/host/credentials', { username, password, pin: credPin });
+      setHost(r.host); setCredPin(''); setPassword(''); setPassword2('');
+      setNotice(`Listo: desde ahora el restaurante entra con el usuario «${r.host.username}» y su contraseña. El PIN ya no sirve. Cerramos la sesión en los demás equipos.`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -135,7 +153,7 @@ export default function Anfitrion() {
     setBusy(true); setError(null);
     try {
       await post('/api/host/pin', { currentPin: confirmPin, newPin });
-      setConfirmPin(''); setNewPin(''); setNotice('PIN cambiado. Cerramos tu sesión en los demás celulares.');
+      setConfirmPin(''); setNewPin(''); setNotice(`${host?.usesPassword ? 'Contraseña cambiada' : 'PIN cambiado'}. Cerramos tu sesión en los demás equipos.`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -157,6 +175,11 @@ export default function Anfitrion() {
 
   if (host === undefined) return <main className="center muted" style={{ paddingTop: 80 }}>Cargando…</main>;
 
+  const pwOk = password.length >= 10 && /[a-zA-Z]/.test(password) && /[0-9]/.test(password) && (mode === 'login' || password === password2);
+  const canSubmit = mode === 'login'
+    ? (kind === 'restaurant' ? username.length >= 4 && password.length > 0 : phone.length === 10 && pin.length === 6)
+    : Boolean(name.trim()) && phone.length === 10 && (kind === 'restaurant' ? username.length >= 4 && pwOk : pin.length === 6);
+
   if (!host) {
     return (
       <main>
@@ -170,12 +193,13 @@ export default function Anfitrion() {
           <button className="chip" aria-pressed={mode === 'login'} onClick={() => setMode('login')}>Ya tengo cuenta</button>
         </div>
         <div className="card stack">
+          <div className="chips" role="radiogroup" aria-label="Tipo de cuenta">
+            <button className="chip" aria-pressed={kind === 'person'} onClick={() => setKind('person')}>Persona</button>
+            <button className="chip" aria-pressed={kind === 'restaurant'} onClick={() => setKind('restaurant')}>Restaurante</button>
+          </div>
+          {mode === 'login' && kind === 'restaurant' && <p className="small muted" style={{ margin: 0 }}>Los restaurantes entran con su usuario y contraseña.</p>}
           {mode === 'register' && (
             <>
-              <div className="chips" role="radiogroup" aria-label="Tipo de anfitrión">
-                <button className="chip" aria-pressed={kind === 'person'} onClick={() => setKind('person')}>Persona</button>
-                <button className="chip" aria-pressed={kind === 'restaurant'} onClick={() => setKind('restaurant')}>Restaurante</button>
-              </div>
               <p className="small muted" style={{ margin: 0 }}>
                 {kind === 'restaurant'
                   ? 'Abres la cuenta de cada mesa y cada comensal paga su parte con CoDi directo a tu cuenta. Sin terminal y sin comisión por transacción.'
@@ -189,24 +213,38 @@ export default function Anfitrion() {
               )}
             </>
           )}
-          <div><label htmlFor="p">Celular</label>
-            <input id="p" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678" value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} /></div>
+          {kind === 'restaurant' && (
+            <>
+              <div><label htmlFor="user">Usuario</label>
+                <input id="user" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="tacos.elguero" value={username}
+                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 30))} />
+                {mode === 'register' && <p className="small muted" style={{ margin: '4px 0 0' }}>De 4 a 30 letras o números, sin espacios. Con él entra el restaurante desde cualquier computadora o celular.</p>}</div>
+              <PasswordFields mode={mode} password={password} password2={password2} setPassword={setPassword} setPassword2={setPassword2} show={showPw} setShow={setShowPw} username={username} name={name} />
+            </>
+          )}
+          {(kind === 'person' || mode === 'register') && (
+            <div><label htmlFor="p">{kind === 'restaurant' ? 'Celular del encargado' : 'Celular'}</label>
+              <input id="p" inputMode="numeric" autoComplete="tel-national" placeholder="81 1234 5678" value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} />
+              {kind === 'restaurant' && <p className="small muted" style={{ margin: '4px 0 0' }}>Solo para confirmar la cuenta con CoDi y para avisos. No se usa para entrar.</p>}</div>
+          )}
           {mode === 'register' && (
             <div><label htmlFor="em">Correo para avisos <span className="muted" style={{ fontWeight: 500 }}>(opcional)</span></label>
               <input id="em" type="email" inputMode="email" autoComplete="email" placeholder="tu@correo.com" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} />
               <p className="small muted" style={{ margin: '4px 0 0' }}>Te avisamos cuando tu celular quede verificado, cuando Banxico active tu cuenta y si alguien intenta cambiar tu CLABE.</p></div>
           )}
-          <div><label htmlFor="pin">{mode === 'register' ? 'Crea un PIN de 6 dígitos' : 'Tu PIN'}</label>
-            <input id="pin" type="password" inputMode="numeric" autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></div>
-          <button className="btn" disabled={busy || phone.length !== 10 || pin.length !== 6 || (mode === 'register' && !name.trim())} onClick={auth}>
+          {kind === 'person' && (
+            <div><label htmlFor="pin">{mode === 'register' ? 'Crea un PIN de 6 dígitos' : 'Tu PIN'}</label>
+              <input id="pin" type="password" inputMode="numeric" autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></div>
+          )}
+          <button className="btn" disabled={busy || !canSubmit} onClick={auth}>
             {busy ? 'Un momento…' : mode === 'register' ? 'Crear mi cuenta' : 'Entrar'}
           </button>
           {mode === 'register' && (
             <p className="notice small" style={{ margin: 0 }}>
               <strong>Paso 1 de 3.</strong> Después confirmas tu celular con un aviso CoDi de $0.01 (es un candado de seguridad, no un pago por usar la app) y guardas tu <strong>CLABE</strong> (18 dígitos, viene en tu app del banco)
-              para que el dinero {kind === 'restaurant' ? 'de cada mesa' : ''} llegue directo a tu cuenta. Con tu celular y PIN entras desde cualquier teléfono.
+              para que el dinero {kind === 'restaurant' ? 'de cada mesa' : ''} llegue directo a tu cuenta. {kind === 'restaurant' ? 'Con tu usuario y contraseña entras desde cualquier computadora o celular.' : 'Con tu celular y PIN entras desde cualquier teléfono.'}
             </p>
           )}
           {error && <p className="error">{error}</p>}
@@ -218,6 +256,10 @@ export default function Anfitrion() {
 
   const st = host.codiStatus ? STATUS[host.codiStatus] ?? { text: host.codiStatus, ok: false } : null;
   const isRestaurant = host.kind === 'restaurant';
+  const pw = Boolean(host.usesPassword);
+  const secretLabel = pw ? 'Tu contraseña' : 'Tu PIN';
+  const secretVal = (v: string) => (pw ? v.slice(0, 128) : v.replace(/\D/g, '').slice(0, 6));
+  const secretOk = (v: string) => (pw ? v.length > 0 : v.length === 6);
   return (
     <main>
       <div className="card rise" style={{ display: 'flex', gap: 14, alignItems: 'center', marginTop: 4 }}>
@@ -241,6 +283,23 @@ export default function Anfitrion() {
           {back === '/renta' ? 'Listo: seguir con el cobro de la renta' : back === '/restaurante' ? 'Ir al panel de mesas' : 'Listo: seguir con la cuenta'} <Icon name="arrow" />
         </Link>
       )}
+      {isRestaurant && !pw && (
+        <div className="card stack rise" style={{ border: '2px solid var(--accent)' }}>
+          <p className="steps-label" style={{ margin: 0 }}>Más seguro para tu restaurante</p>
+          <h2 style={{ margin: 0 }}>Crea un usuario y contraseña</h2>
+          <p className="small muted" style={{ margin: 0 }}>Así el restaurante entra con usuario y contraseña desde la computadora de la caja, en vez del celular y PIN de una persona. Al guardarlo, el PIN deja de servir.</p>
+          <div><label htmlFor="u2">Usuario</label>
+            <input id="u2" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="nousars.group" value={username}
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 30))} /></div>
+          <PasswordFields mode="register" password={password} password2={password2} setPassword={setPassword} setPassword2={setPassword2} show={showPw} setShow={setShowPw} username={username} name={host.name} />
+          <div><label htmlFor="cp">Tu PIN actual (para confirmar que eres tú)</label>
+            <input id="cp" type="password" inputMode="numeric" autoComplete="current-password" placeholder="••••••" value={credPin} onChange={(e) => setCredPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></div>
+          <button className="btn" disabled={busy || username.length < 4 || password.length < 10 || password !== password2 || credPin.length !== 6} onClick={saveCredentials}>
+            {busy ? 'Guardando…' : 'Guardar usuario y contraseña'}
+          </button>
+        </div>
+      )}
+      {isRestaurant && pw && host.username && <p className="small muted" style={{ margin: '-4px 0 12px' }}>Entras con el usuario <b>{host.username}</b>.</p>}
       {isRestaurant && !back && (
         <Link href="/restaurante" className="action primary rise" style={{ marginBottom: 12 }}>
           <span className="ico-wrap"><Icon name="table" size={24} /></span>
@@ -267,13 +326,13 @@ export default function Anfitrion() {
         <div className="card stack" role="alert" style={{ borderColor: 'var(--warn, #d97706)' }}>
           <h2>⚠️ Cambio de CLABE pendiente</h2>
           <p className="small" style={{ margin: 0 }}>
-            Alguien con tu PIN pidió cambiar tu CLABE a la terminada en <strong>···{host.pendingClabe.last4}</strong>.
+            Alguien con tu {pw ? 'contraseña' : 'PIN'} pidió cambiar tu CLABE a la terminada en <strong>···{host.pendingClabe.last4}</strong>.
             Se aplica el {new Date(host.pendingClabe.appliesAt).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}.
             Mientras, los pagos siguen llegando a ···{host.clabeLast4}.
           </p>
-          <input type="password" inputMode="numeric" placeholder="Tu PIN" value={confirmPin}
-            onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-          <button className="btn secondary" disabled={busy || confirmPin.length !== 6} onClick={cancelChange}>No fui yo: cancelar el cambio</button>
+          <input type="password" inputMode={pw ? 'text' : 'numeric'} placeholder={secretLabel} value={confirmPin}
+            onChange={(e) => setConfirmPin(secretVal(e.target.value))} />
+          <button className="btn secondary" disabled={busy || !secretOk(confirmPin)} onClick={cancelChange}>No fui yo: cancelar el cambio</button>
         </div>
       )}
       {notice && <p className="notice small">{notice}</p>}
@@ -287,7 +346,7 @@ export default function Anfitrion() {
             {st && <p className={st.ok ? 'success small' : 'notice small'} style={{ margin: 0 }}>{st.text}</p>}
             <details>
               <summary className="small muted" style={{ cursor: 'pointer' }}>Cambiar CLABE</summary>
-              <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} />
+              <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} pw={pw} />
             </details>
           </>
         ) : host.canReceive ? (
@@ -295,7 +354,7 @@ export default function Anfitrion() {
         ) : (
           host.phoneVerified && <>
             <p className="small muted" style={{ margin: 0 }}>Guárdala una sola vez. Los pagos CoDi de tus cobros llegan directo aquí; la app nunca toca tu dinero.</p>
-            <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} />
+            <ClabeForm clabe={clabe} holder={holder} pin={confirmPin} setClabe={setClabe} setHolder={setHolder} setPin={setConfirmPin} busy={busy} onSave={saveClabe} change={!!host.clabeLast4} pw={pw} />
           </>
         )}
         {error && <p className="error">{error}</p>}
@@ -363,12 +422,12 @@ export default function Anfitrion() {
           <label className="small" htmlFor="em2">Correo para avisos</label>
           <p className="small muted" style={{ margin: 0 }}>{host.email ? <>Ahora: <b>{host.email}</b></> : 'Sin correo: los avisos solo aparecen aquí.'}</p>
           <input id="em2" type="email" inputMode="email" autoComplete="email" placeholder="tu@correo.com" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} />
-          <input type="password" inputMode="numeric" placeholder="Tu PIN para confirmar" value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-          <button className="btn secondary" disabled={busy || confirmPin.length !== 6} onClick={saveEmail}>Guardar correo</button>
-          <label className="small">Cambiar PIN</label>
-          <input type="password" inputMode="numeric" placeholder="PIN actual" value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-          <input type="password" inputMode="numeric" placeholder="PIN nuevo" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-          <button className="btn secondary" disabled={busy || confirmPin.length !== 6 || newPin.length !== 6} onClick={changePin}>Cambiar PIN</button>
+          <input type="password" inputMode={pw ? 'text' : 'numeric'} placeholder={`${secretLabel} para confirmar`} value={confirmPin} onChange={(e) => setConfirmPin(secretVal(e.target.value))} />
+          <button className="btn secondary" disabled={busy || !secretOk(confirmPin)} onClick={saveEmail}>Guardar correo</button>
+          <label className="small">{pw ? 'Cambiar contraseña' : 'Cambiar PIN'}</label>
+          <input type="password" inputMode={pw ? 'text' : 'numeric'} autoComplete="current-password" placeholder={pw ? 'Contraseña actual' : 'PIN actual'} value={confirmPin} onChange={(e) => setConfirmPin(secretVal(e.target.value))} />
+          <input type="password" inputMode={pw ? 'text' : 'numeric'} autoComplete="new-password" placeholder={pw ? 'Contraseña nueva (10+ con letras y números)' : 'PIN nuevo'} value={newPin} onChange={(e) => setNewPin(secretVal(e.target.value))} />
+          <button className="btn secondary" disabled={busy || !secretOk(confirmPin) || (pw ? newPin.length < 10 : newPin.length !== 6)} onClick={changePin}>{pw ? 'Cambiar contraseña' : 'Cambiar PIN'}</button>
           <button className="btn ghost" onClick={logoutAll}>Cerrar sesión en todos los celulares</button>
         </div>
       </details>
@@ -378,8 +437,8 @@ export default function Anfitrion() {
   );
 }
 
-function ClabeForm({ clabe, holder, pin, setClabe, setHolder, setPin, busy, onSave, change }: {
-  clabe: string; holder: string; pin: string; setClabe: (v: string) => void; setHolder: (v: string) => void; setPin: (v: string) => void;
+function ClabeForm({ clabe, holder, pin, setClabe, setHolder, setPin, busy, onSave, change, pw }: {
+  clabe: string; holder: string; pin: string; setClabe: (v: string) => void; setHolder: (v: string) => void; setPin: (v: string) => void; pw?: boolean;
   busy: boolean; onSave: () => void; change: boolean;
 }) {
   return (
@@ -391,10 +450,10 @@ function ClabeForm({ clabe, holder, pin, setClabe, setHolder, setPin, busy, onSa
       <input inputMode="numeric" placeholder="CLABE (18 dígitos)" value={clabe} onChange={(e) => setClabe(e.target.value.replace(/\D/g, '').slice(0, 18))} />
       {clabe.length === 18 && !isValidClabe(clabe) && <p className="error" style={{ margin: 0 }}>Esa CLABE no es válida.</p>}
       <input placeholder="Nombre del titular (como aparece en tu banco)" value={holder} onChange={(e) => setHolder(e.target.value)} />
-      <input type="password" inputMode="numeric" autoComplete="current-password" placeholder="Tu PIN para confirmar" value={pin}
-        onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+      <input type="password" inputMode={pw ? 'text' : 'numeric'} autoComplete="current-password" placeholder={pw ? 'Tu contraseña para confirmar' : 'Tu PIN para confirmar'} value={pin}
+        onChange={(e) => setPin(pw ? e.target.value.slice(0, 128) : e.target.value.replace(/\D/g, '').slice(0, 6))} />
       {change && <p className="small muted" style={{ margin: 0 }}>Por seguridad, un cambio de CLABE se aplica 24 horas después.</p>}
-      <button className="btn" disabled={busy || !isValidClabe(clabe) || !holder.trim() || pin.length !== 6} onClick={onSave}>{busy ? 'Guardando…' : 'Guardar mi CLABE'}</button>
+      <button className="btn" disabled={busy || !isValidClabe(clabe) || !holder.trim() || (pw ? pin.length === 0 : pin.length !== 6)} onClick={onSave}>{busy ? 'Guardando…' : 'Guardar mi CLABE'}</button>
     </div>
   );
 }
@@ -402,7 +461,7 @@ function ClabeForm({ clabe, holder, pin, setClabe, setHolder, setPin, busy, onSa
 interface HostEvent { kind: string; detail: string | null; created_at: string }
 const EVENT_TEXT: Record<string, string> = {
   clabe_set: 'CLABE registrada', clabe_change_requested: 'Se pidió cambiar la CLABE', clabe_change_applied: 'CLABE cambiada',
-  clabe_change_cancelled: 'Cambio de CLABE cancelado', pin_changed: 'PIN cambiado', logout_all: 'Sesión cerrada en todos los celulares',
+  clabe_change_cancelled: 'Cambio de CLABE cancelado', pin_changed: 'PIN o contraseña cambiados', credentials_set: 'Se creó el usuario y contraseña', settled_outside: 'Cobro marcado por fuera de CoDi', logout_all: 'Sesión cerrada en todos los celulares',
   phone_verified: 'Celular verificado con CoDi', codi_active: 'Cuenta activa ante Banxico', email_changed: 'Correo de avisos cambiado',
 };
 
@@ -431,5 +490,44 @@ function BillList({ title, empty, bills, onOpen, live, bare }: {
       <h2 className="row" style={{ gap: 8 }}>{live && <span className="tab" style={{ padding: 0, minHeight: 0, border: 0 }}><span className="live" aria-hidden /></span>}{title}</h2>
       {bills.length === 0 ? <p className="small muted" style={{ margin: 0 }}>{empty}</p> : list}
     </div>
+  );
+}
+
+/** Contraseña con indicador de qué falta (largo, letras y números, que coincidan). */
+function PasswordFields({ mode, password, password2, setPassword, setPassword2, show, setShow, username, name }: {
+  mode: 'register' | 'login'; password: string; password2: string; setPassword: (v: string) => void; setPassword2: (v: string) => void;
+  show: boolean; setShow: (v: boolean) => void; username: string; name: string;
+}) {
+  const checks = [
+    { ok: password.length >= 10, t: '10 caracteres o más' },
+    { ok: /[a-zA-Z]/.test(password) && /[0-9]/.test(password), t: 'letras y números' },
+    { ok: !username || !password.toLowerCase().includes(username.toLowerCase()), t: 'sin tu usuario' },
+  ];
+  const nameBits = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (nameBits.length >= 4) checks.push({ ok: !password.toLowerCase().replace(/[^a-z0-9]/g, '').includes(nameBits), t: 'sin el nombre del restaurante' });
+  return (
+    <>
+      <div>
+        <label htmlFor="pw">{mode === 'register' ? 'Crea una contraseña' : 'Contraseña'}</label>
+        <div className="field">
+          <Icon name="lock" />
+          <input id="pw" type={show ? 'text' : 'password'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} value={password}
+            onChange={(e) => setPassword(e.target.value.slice(0, 128))} placeholder={mode === 'register' ? 'Mínimo 10, con letras y números' : ''} />
+          <button type="button" className="btn ghost small" style={{ width: 'auto', minHeight: 36 }} onClick={() => setShow(!show)} aria-label={show ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{show ? 'Ocultar' : 'Ver'}</button>
+        </div>
+      </div>
+      {mode === 'register' && (
+        <>
+          <ul className="small" style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', gap: 10, flexWrap: 'wrap' }} aria-label="Requisitos de la contraseña">
+            {checks.map((c) => <li key={c.t} style={{ color: c.ok ? 'var(--ok-ink)' : 'var(--muted)' }}>{c.ok ? '✓' : '○'} {c.t}</li>)}
+          </ul>
+          <div>
+            <label htmlFor="pw2">Repite la contraseña</label>
+            <input id="pw2" type={show ? 'text' : 'password'} autoComplete="new-password" value={password2} onChange={(e) => setPassword2(e.target.value.slice(0, 128))} />
+            {password2 && password2 !== password && <p className="error" style={{ margin: '4px 0 0' }}>No coinciden.</p>}
+          </div>
+        </>
+      )}
+    </>
   );
 }
