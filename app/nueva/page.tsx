@@ -126,6 +126,15 @@ export default function NuevaCuenta() {
   }
 
   const update = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  /** Cambiar cuántos fueron: el precio de cada uno se queda igual y el total del renglón se ajusta. */
+  const setQty = (i: number, q: number) => setRows((rs) => rs.map((r, k) => {
+    if (k !== i) return r;
+    const quantity = Math.min(99, Math.max(1, q));
+    const line = parsePesosToCents(r.price);
+    if (line === null || line <= 0) return { ...r, quantity };
+    const unit = line / r.quantity;
+    return { ...r, quantity, price: ((Math.round(unit * quantity)) / 100).toFixed(2) };
+  }));
 
   const step = rows.length === 0 ? 1 : 2;
 
@@ -200,13 +209,27 @@ export default function NuevaCuenta() {
               )}
             </div>
             {progress && <div className="progress" style={{ margin: '0 0 10px' }} aria-label={progress.label}><div style={{ width: `${progress.pct}%` }} /></div>}
-            {rows.map((r, i) => (
-              <div className="edit-row" key={i}>
-                <input aria-label="Platillo" placeholder="Platillo" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
-                <input aria-label="Precio" inputMode="decimal" placeholder="$0.00" value={r.price} onChange={(e) => update(i, { price: e.target.value })} style={{ textAlign: 'right' }} />
-                <button className="icon-btn" aria-label="Quitar platillo" onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}><Icon name="x" size={16} /></button>
-              </div>
-            ))}
+            {rows.length > 0 && <p className="small muted" style={{ margin: '4px 0 0' }}>Usa − y + si pidieron más de uno: así cada quien puede marcar solo los que se comió.</p>}
+            {rows.map((r, i) => {
+              const line = parsePesosToCents(r.price) ?? 0;
+              return (
+                <div className="edit-item" key={i}>
+                  <div className="edit-row" style={{ margin: 0 }}>
+                    <input aria-label="Platillo" placeholder="Platillo" value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
+                    <input aria-label={`Precio total de ${r.name || 'este platillo'}`} inputMode="decimal" placeholder="$0.00" value={r.price} onChange={(e) => update(i, { price: e.target.value })} style={{ textAlign: 'right' }} />
+                    <button className="icon-btn" aria-label="Quitar platillo" onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}><Icon name="x" size={16} /></button>
+                  </div>
+                  <div className="qty-line">
+                    <span className="qty" role="group" aria-label={`Cantidad de ${r.name || 'este platillo'}`}>
+                      <button className="icon-btn" aria-label="Uno menos" disabled={r.quantity <= 1} onClick={() => setQty(i, r.quantity - 1)}><Icon name="minus" size={16} /></button>
+                      <b aria-live="polite">{r.quantity}</b>
+                      <button className="icon-btn" aria-label="Uno más" disabled={r.quantity >= 99} onClick={() => setQty(i, r.quantity + 1)}><Icon name="plus" size={16} /></button>
+                    </span>
+                    <span className="small muted">{r.quantity > 1 ? `${r.quantity} × ${formatCents(Math.round(line / r.quantity))} c/u` : 'pieza'}</span>
+                  </div>
+                </div>
+              );
+            })}
             <button className="btn ghost small" onClick={() => setRows((rs) => [...rs, { name: '', quantity: 1, price: '' }])}><Icon name="plus" size={16} /> Agregar platillo</button>
             <div className="dash" />
             {!restaurant && tipCents > 0 && (
