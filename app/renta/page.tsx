@@ -7,8 +7,11 @@ import HostGate from '@/components/HostGate';
 import { adminKey, post, rememberMe, seriesAdminKey, store } from '@/lib/client';
 import { formatCents, parsePesosToCents } from '@/lib/money';
 import { splitEqually } from '@/lib/split';
+import Link from 'next/link';
+import { useHost } from '@/lib/host-client';
 
 export default function Renta() {
+  const host = useHost();
   const router = useRouter();
   const [name, setName] = useState('');
   const [title, setTitle] = useState('Renta de ' + new Date().toLocaleDateString('es-MX', { month: 'long' }));
@@ -44,6 +47,16 @@ export default function Renta() {
 
   // Qué falta (en vez de un botón gris sin explicación)
   const rentMissing = totalCents <= 0 ? 'Escribe cuánto es la renta.' : !name.trim() ? 'Escribe tu nombre.' : names.length === 0 ? 'Agrega al menos a un roomie.' : null;
+
+  if (host?.kind === 'restaurant') {
+    return (
+      <main className="center" style={{ paddingTop: 40 }}>
+        <h1>La renta es para personas</h1>
+        <p className="muted">Estás dentro como restaurante. Para cobrar una renta entra con una cuenta personal.</p>
+        <Link className="btn" href="/restaurante">Ir al panel de mesas</Link>
+      </main>
+    );
+  }
 
   return (
     <main>
