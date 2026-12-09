@@ -445,3 +445,14 @@ main.panel { max-width: 1180px; padding-left: 20px; padding-right: 20px; }
 /* Contraseña: candado a la izquierda y botón Ver/Ocultar dentro del campo, a la derecha */
 .field.pw > input { padding-right: 92px; }
 .field.pw > .pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: auto; min-height: 40px; padding: 6px 12px; font-size: .9rem; }
+
+/* Tus pagos (inicio): renglones con estado claro */
+.pay-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
+.pay-row:last-of-type { border-bottom: 0; }
+.pay-row .pt { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-st { display: inline-block; margin-top: 4px; font-size: .78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--line); color: var(--muted); }
+.pay-st.ok { background: var(--ok-soft); color: var(--ok-ink); }
+.pay-st.wait { background: var(--brand-soft); color: var(--brand); }
+.pay-row.due { border-bottom: 0; padding: 6px 0; }
+.pay-now { flex: none; display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: var(--accent-ink); font-family: var(--font-title); font-weight: 800; padding: 10px 14px; border-radius: 12px; }
+@media (prefers-color-scheme: dark) { .pay-st.wait { background: #2a3566; color: #c7d0ff; } }

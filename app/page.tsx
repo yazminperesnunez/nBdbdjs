@@ -78,11 +78,6 @@ export default function Home() {
             <span><span className="t">Cobrar la renta</span><span className="d">Se cobra sola cada mes a tus roomies</span></span>
             <Icon name="chevron" className="go" />
           </Link>
-          <Link href="/anfitrion?tipo=restaurante" className="action trust rise">
-            <span className="ico-wrap"><Icon name="store" size={24} /></span>
-            <span><span className="t">Tengo un restaurante</span><span className="d">QR por mesa, el dinero llega a tu cuenta</span></span>
-            <Icon name="chevron" className="go" />
-          </Link>
         </div>
           <RecentTables />
         </>
@@ -95,7 +90,12 @@ export default function Home() {
       </Link>
 
       <div className="trust-row" style={{ marginTop: 22 }}><Icon name="shield" size={16} /> Pagas en la app de tu banco. Aquí nunca escribes tarjetas.</div>
-      {!host && <p className="center small" style={{ marginTop: 10 }}><Link href="/anfitrion">¿Tú recibes el dinero? Entra a tu cuenta</Link></p>}
+      {!host && (
+        <>
+          <p className="center small" style={{ marginTop: 10 }}><Link href="/anfitrion">¿Tú recibes el dinero? Entra a tu cuenta</Link></p>
+          <p className="center small" style={{ marginTop: 4 }}><Link href="/anfitrion?tipo=restaurante" className="muted"><Icon name="store" size={14} /> ¿Tienes un restaurante? Cobra cada mesa con CoDi</Link></p>
+        </>
+      )}
     </main>
   );
 }
