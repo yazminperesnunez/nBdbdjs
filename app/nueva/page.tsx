@@ -27,7 +27,11 @@ export default function NuevaCuenta() {
   // Restaurante con sesión: se abre la cuenta de una mesa (el restaurante no paga ni participa).
   const [restaurant, setRestaurant] = useState<{ name: string } | null>(null);
   const [table, setTable] = useState('');
+  const [dragOver, setDragOver] = useState(false);
   useEffect(() => {
+    // Desde el panel del restaurante: /nueva?mesa=4 ya trae la mesa escrita
+    const m = new URLSearchParams(window.location.search).get('mesa');
+    if (m) setTable(m.slice(0, 20));
     fetch('/api/host/me').then((r) => r.json())
       .then((j) => { if (j.host?.kind === 'restaurant') setRestaurant({ name: j.host.name }); else if (j.host?.name) setName((n) => n || j.host.name); })
       .catch(() => {});
@@ -139,7 +143,11 @@ export default function NuevaCuenta() {
         onChange={(e) => onPhotos(e.target.files, appendMode.current)} />
 
       {step === 1 && (
-        <section className="center rise">
+        <section className={`center rise ${restaurant ? 'drop-zone' : ''} ${dragOver ? 'over' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => { e.preventDefault(); setDragOver(false); appendMode.current = 'replace'; onPhotos(e.dataTransfer.files, 'replace'); }}>
+          {restaurant && table && <p className="pill ok" style={{ margin: '0 auto 8px', display: 'inline-flex' }}><Icon name="table" size={14} /> Mesa {table}</p>}
           <Duck3D mood={reading ? 'waiting' : 'idle'} size={170} />
           <div className="speech" style={{ marginTop: -4 }}>{reading ? (progress?.label ?? 'Leyendo tu ticket…') : 'Yo leo el ticket por ti. Ponlo derechito y con luz.'}</div>
           <div className="stack" style={{ marginTop: 18 }}>
@@ -147,8 +155,9 @@ export default function NuevaCuenta() {
               <Icon name="camera" size={22} /> {reading ? 'Leyendo…' : 'Tomar foto del ticket'}
             </button>
             <button className="btn secondary" disabled={reading} onClick={() => { appendMode.current = 'replace'; galleryRef.current?.click(); }}>
-              <Icon name="share" /> Subir fotos de la galería
+              <Icon name="share" /> {restaurant ? 'Subir foto o imagen del ticket' : 'Subir fotos de la galería'}
             </button>
+            {restaurant && <p className="small muted" style={{ margin: 0 }}>¿Estás en la computadora? Arrastra aquí la foto o la imagen escaneada del ticket (también puedes subir varias partes).</p>}
             {progress && (
               <div className="progress" aria-label={progress.label}><div style={{ width: `${progress.pct}%` }} /></div>
             )}

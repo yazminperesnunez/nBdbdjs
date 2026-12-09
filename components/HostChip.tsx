@@ -60,6 +60,7 @@ export default function HostChip() {
               <Icon name="bank" size={14} /> {host.clabeLast4 ? `CLABE ···${host.clabeLast4} · ${CODI[host.codiStatus ?? ''] ?? 'Registrada'}` : host.canReceive ? 'Cuenta principal' : 'Falta tu CLABE'}
             </span>
           </div>
+          {host.kind === 'restaurant' && <Link role="menuitem" className="menu-item" href="/restaurante" onClick={() => setOpen(false)}><Icon name="table" size={18} /> <b>Panel de mesas</b></Link>}
           <Link role="menuitem" className="menu-item" href="/anfitrion" onClick={() => setOpen(false)}><Icon name="users" size={18} /> Mi cuenta</Link>
           <Link role="menuitem" className="menu-item" href="/nueva" onClick={() => setOpen(false)}><Icon name="receipt" size={18} /> {host.kind === 'restaurant' ? 'Abrir una mesa' : 'Nueva cuenta'}</Link>
           {host.kind === 'restaurant'

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Duck3D, { type DuckMood } from '@/components/Duck3D';
 import Icon from '@/components/Icon';
 import RecentTables from '@/components/RecentTables';
+import { useHost } from '@/lib/host-client';
 import { playQuack, unlockAudio } from '@/lib/notify';
 
 const LINES = ['¿Quién pidió el guacamole?', 'Aquí nadie se hace pato.', 'Cada quien lo suyo, al centavo.', 'Paga desde tu banco con CoDi.'];
@@ -12,6 +13,7 @@ const LINES = ['¿Quién pidió el guacamole?', 'Aquí nadie se hace pato.', 'Ca
 export default function Home() {
   const [mood, setMood] = useState<DuckMood>('idle');
   const [line, setLine] = useState(0);
+  const host = useHost();
   const tap = () => {
     unlockAudio(); playQuack();
     setMood('happy'); setLine((l) => (l + 1) % LINES.length);
@@ -26,6 +28,14 @@ export default function Home() {
         <h1 style={{ fontSize: '2.1rem', margin: '18px 0 6px' }}>Divide la cuenta.<br />Sin hacerte pato.</h1>
         <p className="muted" style={{ margin: '0 auto', maxWidth: 340 }}>Cada quien marca lo suyo y paga su parte con CoDi desde su banco, en segundos.</p>
       </section>
+
+      {host?.kind === 'restaurant' && (
+        <Link href="/restaurante" className="action primary rise" style={{ marginTop: 16 }}>
+          <span className="ico-wrap"><Icon name="table" size={24} /></span>
+          <span><span className="t">Panel de {host.name}</span><span className="d">Tus mesas abiertas, lo que falta cobrar y el historial</span></span>
+          <Icon name="chevron" className="go" />
+        </Link>
+      )}
 
       <p className="section-title">¿Qué quieres hacer?</p>
       <div className="stack">

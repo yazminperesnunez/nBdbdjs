@@ -59,7 +59,7 @@ export default function Anfitrion() {
     const q = new URLSearchParams(window.location.search);
     setLinkId(q.get('vincular'));
     const v = q.get('volver');
-    if (v === '/nueva' || v === '/renta') setBack(v); // solo rutas propias (nada de redirecciones a otros sitios)
+    if (v === '/nueva' || v === '/renta' || v === '/restaurante') setBack(v); // solo rutas propias (nada de redirecciones a otros sitios)
     if (q.get('tipo') === 'restaurante') setKind('restaurant');
     fetch('/api/host/me').then((r) => r.json()).then((j) => { setHost(j.host ?? null); setEvents(j.events ?? []); }).catch(() => setHost(null));
   }, []);
@@ -238,7 +238,14 @@ export default function Anfitrion() {
       </div>
       {back && host.canReceive && (
         <Link href={back} className="btn rise" style={{ marginBottom: 12 }}>
-          {back === '/renta' ? 'Listo: seguir con el cobro de la renta' : 'Listo: seguir con la cuenta'} <Icon name="arrow" />
+          {back === '/renta' ? 'Listo: seguir con el cobro de la renta' : back === '/restaurante' ? 'Ir al panel de mesas' : 'Listo: seguir con la cuenta'} <Icon name="arrow" />
+        </Link>
+      )}
+      {isRestaurant && !back && (
+        <Link href="/restaurante" className="action primary rise" style={{ marginBottom: 12 }}>
+          <span className="ico-wrap"><Icon name="table" size={24} /></span>
+          <span><span className="t">Panel de mesas</span><span className="d">Mesas abiertas, quién debe y el historial de lo cobrado. Ideal en la computadora de la caja.</span></span>
+          <Icon name="chevron" className="go" />
         </Link>
       )}
       {!host.phoneVerified && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} />}
@@ -322,23 +329,23 @@ export default function Anfitrion() {
         </div>
       )}
 
-      {bills.length > 0 && (
-        <div className="card">
-          <h2>{isRestaurant ? 'Cuentas de mesa' : 'Mis cobros'}</h2>
-          <ul className="people">
-            {bills.map((v) => (
-              <li key={v.id}>
-                <button className="btn ghost" style={{ padding: 0, minHeight: 0, textAlign: 'left' }} onClick={() => openBill(v)}>
-                  <span className="row" style={{ gap: 8 }}><Icon name={v.mode === 'restaurant' ? 'store' : v.kind === 'renta' ? 'home' : 'receipt'} size={18} /> {v.title}</span>
-                </button>
-                <span className="row small">
-                  {v.total_cents > 0 && <span>{formatCents(v.total_cents)}</span>}
-                  <span className={`badge ${v.status === 'complete' ? 'paid' : ''}`}>{V_STATUS[v.status] ?? v.status}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {isRestaurant ? (
+        bills.length > 0 && (
+          <Link href="/restaurante" className="card row between" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <span><strong>Mesas abiertas e historial</strong><br /><span className="small muted">{bills.filter((v) => v.status !== 'complete').length} abiertas · {bills.filter((v) => v.status === 'complete').length} cobradas</span></span>
+            <Icon name="chevron" />
+          </Link>
+        )
+      ) : (
+        <>
+          <BillList title="Activos ahora" empty="No tienes cobros pendientes." bills={bills.filter((v) => v.status !== 'complete')} onOpen={openBill} live />
+          {bills.some((v) => v.status === 'complete') && (
+            <details className="card">
+              <summary style={{ cursor: 'pointer' }}><strong>Historial</strong> <span className="small muted">· {bills.filter((v) => v.status === 'complete').length} terminados</span></summary>
+              <BillList bills={bills.filter((v) => v.status === 'complete')} onOpen={openBill} bare />
+            </details>
+          )}
+        </>
       )}
 
       <details className="card">
@@ -396,3 +403,31 @@ const EVENT_TEXT: Record<string, string> = {
   clabe_change_cancelled: 'Cambio de CLABE cancelado', pin_changed: 'PIN cambiado', logout_all: 'Sesión cerrada en todos los celulares',
   phone_verified: 'Celular verificado con CoDi', codi_active: 'Cuenta activa ante Banxico', email_changed: 'Correo de avisos cambiado',
 };
+
+function BillList({ title, empty, bills, onOpen, live, bare }: {
+  title?: string; empty?: string; bills: MyBill[]; onOpen: (v: MyBill) => void; live?: boolean; bare?: boolean;
+}) {
+  if (bills.length === 0 && !empty) return null;
+  const list = (
+    <ul className="people" style={bare ? { marginTop: 10 } : undefined}>
+      {bills.map((v) => (
+        <li key={v.id}>
+          <button className="btn ghost" style={{ padding: 0, minHeight: 0, textAlign: 'left', width: 'auto' }} onClick={() => onOpen(v)}>
+            <span className="row" style={{ gap: 8 }}><Icon name={v.mode === 'restaurant' ? 'store' : v.kind === 'renta' ? 'home' : 'receipt'} size={18} /> {v.title}</span>
+          </button>
+          <span className="row small">
+            {v.total_cents > 0 && <span>{formatCents(v.total_cents)}</span>}
+            <span className={`badge ${v.status === 'complete' ? 'paid' : 'charging'}`}>{V_STATUS[v.status] ?? v.status}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+  if (bare) return list;
+  return (
+    <div className="card">
+      <h2 className="row" style={{ gap: 8 }}>{live && <span className="tab" style={{ padding: 0, minHeight: 0, border: 0 }}><span className="live" aria-hidden /></span>}{title}</h2>
+      {bills.length === 0 ? <p className="small muted" style={{ margin: 0 }}>{empty}</p> : list}
+    </div>
+  );
+}

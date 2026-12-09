@@ -43,7 +43,8 @@ export interface Participant {
   paid_cents?: number;   // lo que ya llegó si un pago vino incompleto
   claimed?: boolean;     // ya alguien entró como esta persona desde su celular
   covered_by_name?: string | null; // otra persona de la mesa pagó su parte
-  settled_cash_at?: string | null; // quien organiza la cobró en efectivo
+  settled_cash_at?: string | null; // quien organiza la cobró por fuera de CoDi
+  settled_method?: 'efectivo' | 'tarjeta' | 'transferencia' | 'otro' | null;
 }
 
 export interface Claim {

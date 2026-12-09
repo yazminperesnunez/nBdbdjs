@@ -24,6 +24,10 @@ import { RentAdminCard, RentRoommateInfo } from './RentCard';
 
 interface Data { bill: Bill; items: Item[]; participants: Participant[]; claims: Claim[] }
 
+type SettleMethod = 'efectivo' | 'tarjeta' | 'transferencia' | 'otro';
+const SETTLE_LABEL: Record<SettleMethod, string> = { efectivo: '💵 Efectivo', tarjeta: '💳 Tarjeta', transferencia: '🏦 Transferencia', otro: '✏️ Otro' };
+const SETTLE_TEXT: Record<string, string> = { efectivo: 'en efectivo', tarjeta: 'con tarjeta', transferencia: 'por transferencia', otro: 'por fuera' };
+
 export default function BillView({ id }: { id: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -35,7 +39,8 @@ export default function BillView({ id }: { id: string }) {
   const [justPaid, setJustPaid] = useState(false);
   const [monthlyDay, setMonthlyDay] = useState<number | null>(null);
   const [coverId, setCoverId] = useState<string | null>(null);   // "Yo pago lo de…"
-  const [cashAsk, setCashAsk] = useState<string | null>(null);   // "Lo cobré en efectivo": confirmación en dos toques
+  const [cashAsk, setCashAsk] = useState<string | null>(null);   // "Lo cobré por fuera": elegir cómo y confirmar
+  const [cashMethod, setCashMethod] = useState<SettleMethod | null>(null);
   const [cashBusy, setCashBusy] = useState(false);
   const [cashError, setCashError] = useState<string | null>(null);
 
@@ -190,8 +195,8 @@ export default function BillView({ id }: { id: string }) {
   async function settleCash(p: Participant) {
     setCashBusy(true); setCashError(null);
     try {
-      await post(`/api/bills/${id}/participants/${p.id}/cash`, {}, creds(id));
-      setCashAsk(null);
+      await post(`/api/bills/${id}/participants/${p.id}/settle`, { method: cashMethod }, creds(id));
+      setCashAsk(null); setCashMethod(null);
       await load();
     } catch (e) { setCashError((e as Error).message); } finally { setCashBusy(false); }
   }
@@ -211,7 +216,12 @@ export default function BillView({ id }: { id: string }) {
         <AvatarStack names={participants.map((p) => p.name)} size={26} max={4} />
       </div>
       <h1 style={{ fontSize: '1.9rem' }}>{bill.title}</h1>
-      {isAdmin && <p className="pill ok" style={{ margin: '-2px 0 10px' }}><Icon name="shield" size={14} /> Tú organizas esta cuenta</p>}
+      {isAdmin && (
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '-2px 0 10px' }}>
+          <p className="pill ok" style={{ margin: 0 }}><Icon name="shield" size={14} /> Tú organizas esta cuenta</p>
+          {bill.mode === 'restaurant' && <Link className="pill" href="/restaurante" style={{ textDecoration: 'none' }}><Icon name="back" size={14} /> Panel de mesas</Link>}
+        </div>
+      )}
 
       <ProgressCard bill={bill} items={items} participants={participants} claims={claims} isAdmin={isAdmin} />
 
@@ -266,7 +276,7 @@ export default function BillView({ id }: { id: string }) {
               </span>
               {p.status === 'paid' && (p.covered_by_name || p.settled_cash_at) && (
                 <div className="small muted" style={{ width: '100%', textAlign: 'right' }}>
-                  {p.settled_cash_at ? '💵 Se cobró en efectivo' : `💛 Lo pagó ${p.covered_by_name}`}
+                  {p.settled_cash_at ? `🧾 Se cobró ${SETTLE_TEXT[p.settled_method ?? 'efectivo'] ?? 'por fuera'}` : `💛 Lo pagó ${p.covered_by_name}`}
                 </div>
               )}
               {canSettle(p) && (mine && mine.id !== p.id || isAdmin) && coverId !== p.id && (
@@ -277,16 +287,22 @@ export default function BillView({ id }: { id: string }) {
                     </button>
                   )}
                   {isAdmin && cashAsk !== p.id && (
-                    <button className="btn ghost small-btn" onClick={() => { setCashAsk(p.id); setCashError(null); }}>💵 Lo cobré en efectivo</button>
+                    <button className="btn ghost small-btn" onClick={() => { setCashAsk(p.id); setCashMethod(null); setCashError(null); }}>🧾 Lo cobré por fuera</button>
                   )}
                 </div>
               )}
               {isAdmin && cashAsk === p.id && canSettle(p) && (
                 <div className="notice small" style={{ width: '100%', marginTop: 6 }}>
-                  <p style={{ margin: '0 0 8px' }}>¿Ya recibiste {formatCents(dueOf(p))} de {p.name} en efectivo? Su parte quedará pagada y no se le cobrará por CoDi.</p>
+                  <p style={{ margin: '0 0 8px' }}>¿Cómo te pagó {p.name} sus {formatCents(dueOf(p))}?</p>
+                  <div className="chips" role="radiogroup" aria-label="Cómo te pagó" style={{ marginBottom: 8 }}>
+                    {(Object.keys(SETTLE_LABEL) as SettleMethod[]).map((m) => (
+                      <button key={m} className="chip" aria-pressed={cashMethod === m} onClick={() => setCashMethod(m)}>{SETTLE_LABEL[m]}</button>
+                    ))}
+                  </div>
+                  <p className="muted" style={{ margin: '0 0 8px' }}>Su parte quedará pagada y ya no se le cobrará por CoDi.</p>
                   <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-                    <button className="btn ghost small-btn" disabled={cashBusy} onClick={() => setCashAsk(null)}>No</button>
-                    <button className="btn small-btn" disabled={cashBusy} onClick={() => settleCash(p)}>{cashBusy ? 'Guardando…' : 'Sí, ya lo cobré'}</button>
+                    <button className="btn ghost small-btn" disabled={cashBusy} onClick={() => setCashAsk(null)}>Cancelar</button>
+                    <button className="btn small-btn" disabled={cashBusy || !cashMethod} onClick={() => settleCash(p)}>{cashBusy ? 'Guardando…' : 'Sí, ya lo cobré'}</button>
                   </div>
                   {cashError && <p className="error" style={{ margin: '8px 0 0' }}>{cashError}</p>}
                 </div>
