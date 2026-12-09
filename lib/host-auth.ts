@@ -53,7 +53,8 @@ const PW_N = 32768;
 const PW_OPTS = (N: number) => ({ N, r: 8, p: 1, maxmem: 128 * N * 8 * 2 });
 
 export const normalizeUsername = (s: string) => s.trim().toLowerCase();
-export const isValidUsername = (s: string) => /^[a-z0-9][a-z0-9._-]{3,29}$/.test(s);
+// Usuario: nombre corto o un correo (letras, números, . _ - @), de 4 a 60 caracteres.
+export const isValidUsername = (s: string) => /^[a-z0-9][a-z0-9._@-]{3,59}$/.test(s);
 
 const COMMON = ['password', 'contrasena', 'contraseña', 'qwerty', '12345678', '123456789', '1234567890', 'restaurante', 'quackpay', 'admin123'];
 

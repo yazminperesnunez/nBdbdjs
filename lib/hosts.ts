@@ -146,7 +146,7 @@ export async function registerHost(req: Request, input: { name: string; phone: s
   const username = kind === 'restaurant' ? normalizeUsername(input.username ?? '') : '';
   let secretHash: { pin_hash: string; password_hash: string | null; username: string | null };
   if (kind === 'restaurant') {
-    if (!isValidUsername(username)) throw new HttpError(400, 'El usuario debe tener de 4 a 30 letras o números (puede llevar . _ -), sin espacios.');
+    if (!isValidUsername(username)) throw new HttpError(400, 'El usuario debe tener de 4 a 60 letras o números (puede ser tu correo), sin espacios.');
     const problem = passwordProblem(input.password ?? '', username, name);
     if (problem) throw new HttpError(400, problem);
     secretHash = { pin_hash: DISABLED_PIN, password_hash: hashPassword(input.password ?? ''), username };
@@ -204,7 +204,7 @@ const WRONG_USER_LOGIN = 'Usuario o contraseña incorrectos.';
 
 /** Restaurantes: entrar con usuario y contraseña. Mismos frenos que el PIN (por IP, por usuario y bloqueo de la cuenta). */
 export async function loginHostWithPassword(req: Request, input: { username: string; password: string }): Promise<{ host: Host; cookie: string }> {
-  const username = normalizeUsername(input.username ?? '').slice(0, 30);
+  const username = normalizeUsername(input.username ?? '').slice(0, 60);
   const ip = clientIpHash(req);
   await enforce([
     { key: `login:ip:${ip}`, max: 20, windowSec: 15 * MIN },
@@ -237,7 +237,7 @@ export async function setHostCredentials(req: Request, host: Host, input: { user
   if (host.kind !== 'restaurant') throw new HttpError(400, 'El usuario y contraseña son para restaurantes.');
   await confirmPin(req, host, input.pin);
   const username = normalizeUsername(input.username ?? '');
-  if (!isValidUsername(username)) throw new HttpError(400, 'El usuario debe tener de 4 a 30 letras o números (puede llevar . _ -), sin espacios.');
+  if (!isValidUsername(username)) throw new HttpError(400, 'El usuario debe tener de 4 a 60 letras o números (puede ser tu correo), sin espacios.');
   const problem = passwordProblem(input.password ?? '', username, host.name);
   if (problem) throw new HttpError(400, problem);
   const { data, error } = await db().from('hosts')

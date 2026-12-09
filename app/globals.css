@@ -441,3 +441,7 @@ main.panel { max-width: 1180px; padding-left: 20px; padding-right: 20px; }
 .qty { display: inline-flex; align-items: center; gap: 8px; }
 .qty b { min-width: 22px; text-align: center; font-family: var(--font-title); }
 .qty .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Contraseña: candado a la izquierda y botón Ver/Ocultar dentro del campo, a la derecha */
+.field.pw > input { padding-right: 92px; }
+.field.pw > .pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: auto; min-height: 40px; padding: 6px 12px; font-size: .9rem; }

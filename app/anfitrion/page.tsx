@@ -215,10 +215,10 @@ export default function Anfitrion() {
           )}
           {kind === 'restaurant' && (
             <>
-              <div><label htmlFor="user">Usuario</label>
+              <div><label htmlFor="user">Usuario <span className="muted" style={{ fontWeight: 500 }}>(o tu correo)</span></label>
                 <input id="user" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="tacos.elguero" value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 30))} />
-                {mode === 'register' && <p className="small muted" style={{ margin: '4px 0 0' }}>De 4 a 30 letras o números, sin espacios. Con él entra el restaurante desde cualquier computadora o celular.</p>}</div>
+                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._@-]/g, '').slice(0, 60))} />
+                {mode === 'register' && <p className="small muted" style={{ margin: '4px 0 0' }}>Puede ser un nombre (como tacos.elguero) o tu correo. Sin espacios. Con él entra el restaurante desde cualquier computadora o celular.</p>}</div>
               <PasswordFields mode={mode} password={password} password2={password2} setPassword={setPassword} setPassword2={setPassword2} show={showPw} setShow={setShowPw} username={username} name={name} />
             </>
           )}
@@ -288,9 +288,9 @@ export default function Anfitrion() {
           <p className="steps-label" style={{ margin: 0 }}>Más seguro para tu restaurante</p>
           <h2 style={{ margin: 0 }}>Crea un usuario y contraseña</h2>
           <p className="small muted" style={{ margin: 0 }}>Así el restaurante entra con usuario y contraseña desde la computadora de la caja, en vez del celular y PIN de una persona. Al guardarlo, el PIN deja de servir.</p>
-          <div><label htmlFor="u2">Usuario</label>
+          <div><label htmlFor="u2">Usuario <span className="muted" style={{ fontWeight: 500 }}>(o tu correo)</span></label>
             <input id="u2" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="nousars.group" value={username}
-              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 30))} /></div>
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._@-]/g, '').slice(0, 60))} /></div>
           <PasswordFields mode="register" password={password} password2={password2} setPassword={setPassword} setPassword2={setPassword2} show={showPw} setShow={setShowPw} username={username} name={host.name} />
           <div><label htmlFor="cp">Tu PIN actual (para confirmar que eres tú)</label>
             <input id="cp" type="password" inputMode="numeric" autoComplete="current-password" placeholder="••••••" value={credPin} onChange={(e) => setCredPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></div>
@@ -509,11 +509,11 @@ function PasswordFields({ mode, password, password2, setPassword, setPassword2, 
     <>
       <div>
         <label htmlFor="pw">{mode === 'register' ? 'Crea una contraseña' : 'Contraseña'}</label>
-        <div className="field">
+        <div className="field pw">
           <Icon name="lock" />
           <input id="pw" type={show ? 'text' : 'password'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} value={password}
             onChange={(e) => setPassword(e.target.value.slice(0, 128))} placeholder={mode === 'register' ? 'Mínimo 10, con letras y números' : ''} />
-          <button type="button" className="btn ghost small" style={{ width: 'auto', minHeight: 36 }} onClick={() => setShow(!show)} aria-label={show ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{show ? 'Ocultar' : 'Ver'}</button>
+          <button type="button" className="btn ghost pw-toggle" onClick={() => setShow(!show)} aria-label={show ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{show ? 'Ocultar' : 'Ver'}</button>
         </div>
       </div>
       {mode === 'register' && (
@@ -524,7 +524,12 @@ function PasswordFields({ mode, password, password2, setPassword, setPassword2, 
           <div>
             <label htmlFor="pw2">Repite la contraseña</label>
             <input id="pw2" type={show ? 'text' : 'password'} autoComplete="new-password" value={password2} onChange={(e) => setPassword2(e.target.value.slice(0, 128))} />
-            {password2 && password2 !== password && <p className="error" style={{ margin: '4px 0 0' }}>No coinciden.</p>}
+            {password2 && password2 !== password && (
+              <p className="error" style={{ margin: '4px 0 0' }}>
+                {password.startsWith(password2) ? 'Sigue escribiendo…' : 'No coinciden: revisa letra por letra (toca «Ver» para mostrar las dos).'}
+              </p>
+            )}
+            {password2 && password2 === password && <p className="small" style={{ margin: '4px 0 0', color: 'var(--ok-ink)' }}>✓ Coinciden</p>}
           </div>
         </>
       )}
