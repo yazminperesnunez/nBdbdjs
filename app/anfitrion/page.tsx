@@ -205,7 +205,7 @@ export default function Anfitrion() {
           </button>
           {mode === 'register' && (
             <p className="notice small" style={{ margin: 0 }}>
-              <strong>Paso 1 de 3.</strong> Después confirmas tu celular con un cobro CoDi de $0.01 y guardas tu <strong>CLABE</strong> (18 dígitos, viene en tu app del banco)
+              <strong>Paso 1 de 3.</strong> Después confirmas tu celular con un aviso CoDi de $0.01 (es un candado de seguridad, no un pago por usar la app) y guardas tu <strong>CLABE</strong> (18 dígitos, viene en tu app del banco)
               para que el dinero {kind === 'restaurant' ? 'de cada mesa' : ''} llegue directo a tu cuenta. Con tu celular y PIN entras desde cualquier teléfono.
             </p>
           )}
@@ -233,7 +233,7 @@ export default function Anfitrion() {
         <button className="btn ghost small" onClick={logout}>Salir</button>
       </div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', margin: '0 0 12px' }}>
-        <span className={`pill ${host.phoneVerified ? 'ok' : 'warn'}`}><Icon name={host.phoneVerified ? 'shield' : 'phone'} size={14} /> {host.phoneVerified ? 'Celular verificado' : 'Celular sin verificar'}</span>
+        <span className={`pill ${host.phoneVerified ? 'ok' : 'warn'}`}><Icon name={host.phoneVerified ? 'shield' : 'phone'} size={14} /> {host.phoneVerified ? 'Celular confirmado' : host.canReceive ? 'Celular por confirmar' : 'Celular sin confirmar'}</span>
         <span className={`pill ${host.codiStatus === 'ACTIVE' ? 'ok' : 'warn'}`}><Icon name="bank" size={14} /> {host.clabeLast4 ? `CLABE ···${host.clabeLast4} · ${host.codiStatus === 'ACTIVE' ? 'activa ante Banxico' : 'en validación'}` : host.canReceive ? 'Cuenta principal' : 'Falta tu CLABE'}</span>
       </div>
       {back && host.canReceive && (
@@ -248,7 +248,7 @@ export default function Anfitrion() {
           <Icon name="chevron" className="go" />
         </Link>
       )}
-      {!host.phoneVerified && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} />}
+      {!host.phoneVerified && !host.canReceive && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} restaurant={isRestaurant} />}
 
       {linkId && !linked && (
         <div className="card stack">
@@ -347,6 +347,8 @@ export default function Anfitrion() {
           )}
         </>
       )}
+
+      {!host.phoneVerified && host.canReceive && <VerifyPhoneCard phoneLast4={host.phoneLast4} onVerified={refresh} restaurant={isRestaurant} optional />}
 
       <details className="card">
         <summary style={{ cursor: 'pointer' }}><strong>Seguridad de tu cuenta</strong></summary>

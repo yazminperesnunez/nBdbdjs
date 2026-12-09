@@ -10,7 +10,11 @@ import HelpTip from './HelpTip';
  * Verificar el celular con CoDi: mandamos un cobro de $0.01 a la app del banco ligada a ese número.
  * Si lo aprueba, el celular es suyo (y tiene CoDi activo). La pantalla consulta sola hasta que se confirma.
  */
-export default function VerifyPhoneCard({ phoneLast4, onVerified }: { phoneLast4: string; onVerified: () => void }) {
+export default function VerifyPhoneCard({ phoneLast4, onVerified, restaurant, optional }: {
+  phoneLast4: string; onVerified: () => void;
+  restaurant?: boolean; // el restaurante cobra, no paga: el texto lo deja claro
+  optional?: boolean;   // ya recibe pagos: verificar solo protege la cuenta (se pide para cambiar la CLABE)
+}) {
   const [step, setStep] = useState<'idle' | 'sent' | 'done'>('idle');
   const [demo, setDemo] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,8 +55,8 @@ export default function VerifyPhoneCard({ phoneLast4, onVerified }: { phoneLast4
   }
 
   return (
-    <div className="card stack rise" style={{ border: '2px solid var(--accent)' }}>
-      <p className="steps-label" style={{ margin: 0 }}>Paso 2 de 3 · Verifica tu celular</p>
+    <div className="card stack rise" style={optional ? undefined : { border: '2px solid var(--accent)' }}>
+      <p className="steps-label" style={{ margin: 0 }}>{optional ? 'Recomendado · Protege tu cuenta' : 'Paso 2 de 3 · Confirma tu celular'}</p>
       {step === 'done' ? (
         <div className="center stack">
           <Duck3D mood="celebrate" size={150} />
@@ -74,14 +78,25 @@ export default function VerifyPhoneCard({ phoneLast4, onVerified }: { phoneLast4
         </>
       ) : (
         <>
-          <h2 style={{ margin: 0 }}>Confirma que el celular es tuyo</h2>
-          <p className="small muted" style={{ margin: 0 }}>
-            Te mandamos un cobro CoDi de <b>$0.01</b> a la app del banco ligada al ···{phoneLast4}. Si lo apruebas, sabemos que el número es tuyo y que ya puedes recibir con CoDi.
-          </p>
-          <button className="btn" disabled={busy} onClick={send}>{busy ? 'Enviando…' : <>Mandar cobro de $0.01 <Icon name="arrow" /></>}</button>
-          <HelpTip q="¿Por qué me cobran un centavo?">
-            Es la forma más segura de comprobar que este celular es tuyo: el aviso solo le llega a la app del banco ligada a tu número.
-            Así nadie puede abrir una cuenta con tu celular. El centavo es simbólico y se queda en QuackPay como comprobante.
+          <h2 style={{ margin: 0 }}>{restaurant ? 'Confirma que este celular es del restaurante' : 'Confirma que el celular es tuyo'}</h2>
+          {restaurant ? (
+            <p className="small muted" style={{ margin: 0 }}>
+              Ojo: <b>aquí tú no le pagas a nadie</b>, tus clientes te pagan a ti. Esto es solo un candado: comprobamos que el celular ···{phoneLast4} con el que entras
+              es del restaurante, para que nadie más pueda entrar ni cambiar la cuenta donde te llega el dinero.
+              Te llega un aviso de <b>$0.01</b> a la app de tu banco, lo apruebas una sola vez y listo.
+            </p>
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>
+              Es un candado para tu cuenta: te llega un aviso CoDi de <b>$0.01</b> a la app del banco ligada al ···{phoneLast4}. Lo apruebas una vez
+              y sabemos que el número es tuyo, así nadie más puede usarlo ni cambiar a dónde te llega el dinero.
+            </p>
+          )}
+          {optional && <p className="small" style={{ margin: 0 }}>Ya puedes recibir pagos sin esto. Solo lo pedimos si algún día quieres cambiar tu CLABE.</p>}
+          <button className={optional ? 'btn secondary' : 'btn'} disabled={busy} onClick={send}>{busy ? 'Enviando…' : <>Confirmar mi celular (aviso de $0.01) <Icon name="arrow" /></>}</button>
+          <HelpTip q={restaurant ? 'Si yo soy quien cobra, ¿por qué me llega un cobro?' : '¿Por qué me cobran un centavo?'}>
+            Es la forma más segura de comprobar que el celular es tuyo: el aviso solo puede llegarle a la app del banco ligada a ese número.
+            No es un pago por usar QuackPay ni una comisión: es un centavo simbólico, una sola vez, como comprobante.
+            {restaurant && ' Los pagos de tus mesas siempre llegan a tu cuenta; tú nunca pagas por cobrar.'}
           </HelpTip>
         </>
       )}
